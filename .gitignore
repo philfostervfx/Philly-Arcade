@@ -1,0 +1,6 @@
+build/
+pcbuild/
+*.3dsx
+*.cia
+*.elf
+*.smdh

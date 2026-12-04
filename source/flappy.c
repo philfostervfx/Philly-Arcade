@@ -1,0 +1,329 @@
+/* Flappy Philly — a star tumbles through columns of pixels. Ported from phillyfoster.com/play.html. */
+#include "game.h"
+
+#define G_ 1900.f
+#define FLAP -560.f
+#define SPEED 230.f
+#define CELL 40.f
+#define PAD 6.f
+#define GAP (5 * CELL)
+#define SPACING 330.f
+#define R 26.f
+#define MOVER_EVERY 10
+#define MOVER_FIRST 5
+#define MOVER_STEP .64f
+#define X_AFTER 10
+#define X_CHANCE .25f
+#define TRI_AFTER 3
+#define TRI_CHANCE .3f
+#define FF_TIME 3.f
+#define FF_SPEED 1.7f
+#define FLIP_AT 50
+#define FLIP_LEN 10
+#define RAMP_COLS 150.f
+#define RAMP_SPEED .1f
+#define SLOW_TIME 3.5f
+#define SLOW_SPEED .6f
+#define SHIELD_GRACE .9f
+#define CHOICE_CHANCE .8f
+#define CLOSE_ROOM 16.f
+#define MILESTONE 10
+#define CRASH_BURST 28
+#define BURST_N 5
+#define BURST_LIFE .45f
+#define SPIN 2.4f
+#define KICK 7.f
+#define MIN_ROW 2
+#define MAX_ROW ((int)(VH / CELL - GAP / CELL - 2))
+#define BIRD_X 260.f
+
+enum { PK_PINK, PK_BLUE, PK_GREEN, PK_RED, PK_COUNT };
+static const int PK_W[PK_COUNT] = {4, 3, 2, 2};
+static Col pk_col(int k) { return k == PK_PINK ? rgb(C_PINK) : k == PK_BLUE ? rgb(C_BLUE) : k == PK_GREEN ? rgb(C_GREEN) : rgb(C_RED); }
+
+enum { M_READY, M_PLAY, M_OVER, M_REWIND };
+typedef struct { int kind; float y; } Choice;
+typedef struct {
+  float x; int row; bool gate; int flip; bool mover, flipped, tri; int kind; bool hasChoice; Choice choice[2];
+  bool got, passed, closeDone; int dir; float tick, minRoom;
+} Pipe;
+#define MAXP 10
+static struct {
+  int mode; float y, v, t; Pipe p[MAXP]; int np, made, score; float dead, ang, spin, ff; int mult;
+  float slow; bool shield; float grace; float grav; int cols, mile; char note[64]; float noteT; int gateAt;
+  float shake, cx, cy, scroll;
+} st;
+static Sparks SP; static Pops PO; static Wipe WIPE = {-1, false};
+static const char *CRASH[] = {"WIPEOUT!", "BONK!", "OOF.", "CUT!", "THAT'S A WRAP.", "DROPPED FRAMES.", "RENDER FAILED.", "OUT OF FRAME.",
+                              "BAD KEYFRAME.", "MISSED THE CUE.", "CTRL+Z?", "GG.", "SO CLOSE.", "NICE TRY.", "RE-RENDER?", "TOO MUCH EASE."};
+static const char *crashMsg = "WIPEOUT!";
+static const char *MILES[] = {"", "WARMED UP", "ON A ROLL", "IN THE ZONE", "LOCKED IN", "HALFWAY", "NO BRAKES", "UNREAL", "STAR POWER", "ALMOST 100", "LEGEND"};
+
+static void reset(void) {
+  memset(&st, 0, sizeof st); st.mode = M_READY; st.y = VH * .45f; st.spin = SPIN; st.mult = 1; st.grav = 1; st.gateAt = -1;
+  sparks_clear(&SP); pops_clear(&PO);
+}
+static void start(void) { reset(); WIPE.t = -1; }
+
+static int pick(int not) {
+  int tot = 0; for (int k = 0; k < PK_COUNT; k++) if (k != not) tot += PK_W[k];
+  float r = frand() * tot; for (int k = 0; k < PK_COUNT; k++) { if (k == not) continue; r -= PK_W[k]; if (r < 0) return k; }
+  return not == 0 ? 1 : 0;
+}
+static void add_pipe(float x) {
+  if (st.np >= MAXP) return;
+  Pipe *q = &st.p[st.np]; memset(q, 0, sizeof *q); q->x = x; q->minRoom = 1e9f;
+  int m = st.made % FLIP_AT;
+  if (SET[F_FLIP] && st.made >= FLIP_AT && (m == 0 || m == FLIP_LEN) && st.gateAt != st.made) {   /* the break: a gate of arrows */
+    st.gateAt = st.made; q->gate = true; q->flip = m == 0 ? -1 : 1; st.np++; return;
+  }
+  if (!SET[F_FLIP] && st.grav < 0) st.grav = 1;
+  st.made++;
+  Pipe *prev = st.np ? &st.p[st.np - 1] : NULL;
+  bool mover = SET[F_MOVERS] && st.made % MOVER_EVERY == MOVER_FIRST % MOVER_EVERY;
+  bool flipped = SET[F_XCOLS] && !mover && st.made > X_AFTER && !(prev && (prev->flipped || prev->gate)) && frand() < X_CHANCE;
+  int rows = mover ? MIN_ROW + 1 + irand(MAX_ROW - MIN_ROW - 1) : MIN_ROW + irand(MAX_ROW - MIN_ROW + 1);
+  bool tri = SET[F_POWERUPS] && !flipped && st.made > TRI_AFTER && frand() < TRI_CHANCE;
+  q->row = rows; q->mover = mover; q->flipped = flipped; q->tri = tri; q->kind = tri ? pick(-1) : -1;
+  if (SET[F_POWERUPS] && flipped && frand() < CHOICE_CHANCE) {
+    int a = pick(-1), b = pick(a); float t0 = rows * CELL, b0 = t0 + GAP;
+    q->hasChoice = true; q->choice[0].kind = a; q->choice[0].y = maxf(t0 / 2, t0 - CELL * 2); q->choice[1].kind = b; q->choice[1].y = minf((b0 + VH) / 2, b0 + CELL * 2);
+  }
+  q->dir = frand() < .5f ? -1 : 1;
+  st.np++;
+}
+static void pop(const char *text, Col col, const Col *bg, float px, float dy) { pops_add(&PO, text, BIRD_X + 40, st.y - 70 * st.grav + dy, col, bg, px, 0); }
+static void rewind_(void) {
+  st.mode = M_REWIND; sparks_clear(&SP); pops_clear(&PO);
+  for (int i = 0; i < st.np; i++) st.p[i].x = roundf(st.p[i].x / CELL) * CELL;
+  wipe_start(&WIPE); sfx(SFX_REWIND);
+}
+static void flap(void) {
+  if (st.mode == M_REWIND || wipe_active(&WIPE)) return;
+  if (st.mode == M_OVER) { if (st.dead > .45f) rewind_(); return; }
+  if (st.mode == M_READY) { st.mode = M_PLAY; PLAYED[G_FLAPPY]++; for (int i = 0; i < 4; i++) add_pipe(VW + 80 + i * SPACING); }
+  st.v = FLAP * st.grav; st.spin = SPIN + KICK; sfx(SFX_FLAP);
+  for (int i = 0; i < BURST_N; i++) {
+    float a = (float)M_PI * (.55f + frand() * .6f), sp = 120 + frand() * 160;
+    sparks_add(&SP, BIRD_X - 10, st.y + 12 * st.grav, cosf(a) * sp - 60, sinf(a) * sp * st.grav, 20 + frand() * 14, BURST_LIFE);
+  }
+}
+static bool hit(const Pipe *p) {
+  if (p->gate) return false;
+  float bx = BIRD_X, cx = maxf(p->x, minf(bx, p->x + 2 * CELL)), top = p->row * CELL;
+  if (p->flipped) { float xc = p->x + CELL, half = GAP / 3 / 2;
+    return fabsf(bx - xc) < half + R * .7f && st.y + R * .7f > top && st.y - R * .7f < top + GAP; }
+  bool inTop = st.y - R * .82f < top, inBot = st.y + R * .82f > top + GAP;
+  return fabsf(cx - bx) < R * .82f && (inTop || inBot);
+}
+static void note(const char *s, float t) { snprintf(st.note, sizeof st.note, "%s", s); st.noteT = t; }
+
+static void step(float dt) {
+  st.t += dt;
+  if (st.shake > 0) st.shake = maxf(0, st.shake - dt * 40);
+  if (wipe_step(&WIPE, dt)) { reset(); sfx(SFX_CUT); }
+  sparks_step(&SP, dt, st.grav);
+  st.spin += (SPIN - st.spin) * minf(1, dt * 2.5f);
+  if (st.mode != M_OVER) st.ang += st.spin * dt;
+  if (st.mode == M_READY) { st.y = VH * .45f + sinf(st.t * 4) * 10; st.scroll += SPEED * .3f * dt; return; }
+  if (st.mode == M_OVER) { st.dead += dt; return; }
+  if (st.mode == M_REWIND) return;
+  st.v += G_ * st.grav * dt; st.y += st.v * dt;
+  if (st.noteT > 0) st.noteT -= dt;
+  pops_step(&PO, dt, SPEED);
+  if (st.ff > 0) { st.ff = maxf(0, st.ff - dt); if (st.ff == 0) st.mult = 1; }
+  if (st.slow > 0) st.slow = maxf(0, st.slow - dt);
+  if (st.grace > 0) st.grace -= dt;
+  float spd = SPEED * (1 + (SET[F_RAMP] ? RAMP_SPEED * minf(1, st.cols / RAMP_COLS) : 0)) * (st.ff > 0 ? FF_SPEED : 1) * (st.slow > 0 ? SLOW_SPEED : 1);
+  st.scroll += spd * dt;
+  char buf[48]; Col ink = cINK(), yel = rgb(C_YEL), blue = rgb(C_BLUE), green = rgb(C_GREEN), red = rgb(C_RED), pink = rgb(C_PINK);
+  for (int i = 0; i < st.np; i++) {
+    Pipe *p = &st.p[i]; p->x -= spd * dt;
+    if (p->gate) {
+      if (!p->passed && p->x + CELL < BIRD_X) { p->passed = true; st.grav = (float)p->flip; st.v *= .25f; sfx(p->flip < 0 ? SFX_FLIP_UP : SFX_FLIP_DOWN);
+        note(p->flip < 0 ? "UPSIDE DOWN!" : "BACK DOWN", 1.6f); pop(st.note, ink, &blue, 5, 0); }
+      continue;
+    }
+    int grabbed = -1;
+    if (!p->got) {
+      if (p->tri && hypotf(BIRD_X - (p->x + CELL), st.y - (p->row * CELL + GAP / 2)) < R + 20) grabbed = p->kind;
+      else if (p->hasChoice) for (int c = 0; c < 2; c++) if (hypotf(BIRD_X - (p->x + CELL), st.y - p->choice[c].y) < R + 20) { grabbed = p->choice[c].kind; break; }
+    }
+    if (grabbed >= 0) {
+      p->got = true; p->kind = grabbed; sfx(SFX_GRAB);
+      if (grabbed == PK_BLUE) { st.score++; st.slow = SLOW_TIME; pop("SLOW-MO", ink, &blue, 5, 0); }
+      else if (grabbed == PK_GREEN) { st.score++; st.shield = true; pop("SHIELD UP", ink, &green, 5, 0); }
+      else if (grabbed == PK_RED) { st.score += 5; pop("+5", yel, &red, 6, 0); }
+      else { st.score++; st.mult = st.ff > 0 ? st.mult + 1 : 2; st.ff = FF_TIME; snprintf(buf, sizeof buf, ">> %dX POINTS", st.mult); pop(buf, ink, &pink, 5, 0); }
+    }
+    if (p->mover && (p->tick += dt) >= MOVER_STEP) {
+      p->tick -= MOVER_STEP;
+      if (p->row + p->dir < MIN_ROW || p->row + p->dir > MAX_ROW) p->dir *= -1;
+      p->row += p->dir;
+    }
+    if (!p->passed && p->x + 2 * CELL < BIRD_X) {
+      p->passed = true; st.cols++; st.score += st.ff > 0 ? st.mult : 1; sfx(SFX_POINT);
+      if (st.ff > 0) { snprintf(buf, sizeof buf, "+%d", st.mult); pop(buf, ink, NULL, 4, 0); }
+    }
+    if (p->x < BIRD_X + R && p->x + 2 * CELL > BIRD_X - R) {
+      float top = p->row * CELL, room = minf(st.y - R - top, top + GAP - (st.y + R)); p->minRoom = minf(p->minRoom, room);
+    }
+    if (p->passed && !p->closeDone) {
+      p->closeDone = true;
+      if (SET[F_CLOSE] && !p->flipped && p->minRoom >= 0 && p->minRoom < CLOSE_ROOM) { st.score++; pop("CLOSE! +1", yel, &ink, 4, 0); sfx(SFX_POINT); }
+    }
+  }
+  int mile = st.score / MILESTONE * MILESTONE;
+  if (mile > st.mile) {
+    st.mile = mile; snprintf(buf, sizeof buf, "%d! %s", mile, mile <= 100 ? MILES[mile / 10] : "KEEP GOING"); note(buf, 1.8f); sfx(SFX_MILE);
+    Col bg = cINK(); pop(st.note, yel, &bg, 5, 0);
+    for (int i = 0; i < 14; i++) { float a = frand() * (float)M_PI * 2, sp = 140 + frand() * 260;
+      sparks_add(&SP, BIRD_X, st.y, cosf(a) * sp, sinf(a) * sp, 16 + frand() * 18, .6f + frand() * .3f); }
+  }
+  if (st.np && st.p[0].x < -150) {
+    float lastx = st.p[st.np - 1].x; memmove(st.p, st.p + 1, sizeof(Pipe) * (st.np - 1)); st.np--; add_pipe(lastx + SPACING);
+  }
+#ifdef PC_GOD
+  st.y = clampf(st.y, R, VH - R); st.grace = 1;
+#endif
+  bool hitCol = false; if (st.grace <= 0) for (int i = 0; i < st.np; i++) if (hit(&st.p[i])) { hitCol = true; break; }
+  if (hitCol && st.shield) { st.shield = false; st.grace = SHIELD_GRACE; sfx(SFX_CRASH); st.shake = 6; pop("SHIELD SAVED YOU", ink, &green, 5, 0); }
+  else if (st.y > VH + R || st.y < -R * 2 || hitCol) {
+    st.mode = M_OVER; st.dead = 0; pops_clear(&PO); crashMsg = pick_line(CRASH, 16, crashMsg); sfx(SFX_CRASH);
+    st.y = clampf(st.y, R * 1.2f, VH - R * 1.2f); st.v = 0; st.cx = BIRD_X; st.cy = st.y; st.shake = SHAKE_MAX;
+    for (int i = 0; i < CRASH_BURST; i++) { float a = frand() * (float)M_PI * 2, sp = 180 + frand() * 420;
+      sparks_add(&SP, st.cx, st.cy, cosf(a) * sp, sinf(a) * sp - 120, 18 + frand() * 30, .7f + frand() * .5f); }
+    best_submit(G_FLAPPY, st.score);
+  }
+}
+static void update(const Input *in, float dt) {
+  if ((in->down & (K_A | K_B | K_X | K_UP)) || in->touchDown) flap();
+#ifdef PC_AUTOPILOT   /* test harness only: steer toward the next gap */
+  if (st.mode == M_PLAY) { float target = VH / 2; for (int i = 0; i < st.np; i++) if (!st.p[i].gate && st.p[i].x + 2 * CELL > BIRD_X - R) {
+      target = st.p[i].flipped ? (st.p[i].row * CELL > VH / 2 ? st.p[i].row * CELL / 2 : (st.p[i].row * CELL + GAP + VH) / 2) : st.p[i].row * CELL + GAP / 2; break; }
+    if (st.grav > 0 ? (st.y > target + 18 && st.v > -100) : (st.y < target - 18 && st.v < 100)) flap(); }
+#endif
+  if (in->down & K_Y) { /* handled by the app (sound) */ }
+  step(dt * speed_scale(SET[F_SPEED]));
+}
+
+/* ---------------- drawing ---------------- */
+static bool lost(void) { return st.mode == M_OVER || st.mode == M_REWIND; }
+static bool outl(float x, float y) { return rippled(lost(), st.dead, st.cx, st.cy, x, y); }
+static float edge(float x) { return clampf(minf(x, VW - x) / minf(CELL * 5, VW * .15f), 0, 1); }
+static int wipe_e(float e, float order) {         /* 0 = hidden, 1 = solid, 2 = outline */
+  if (e >= 1) return 1;
+  float o = clampf(order, 0, 1) * .6f;
+  if (e <= o) return 0;
+  return e < o + .3f ? 2 : 1;
+}
+static void draw_stack(float x, float y0, float y1, Col col, float e, bool fromTop) {
+  float span = maxf(CELL, y1 - y0), s = CELL - PAD;
+  for (float y = y0; y + CELL <= y1 + .5f; y += CELL) for (int c = 0; c < 2; c++) {
+    float cx = x + c * CELL + PAD / 2, cy = y + PAD / 2;
+    if (cx < 0 || cx + s > VW) continue;
+    int w = wipe_e(e, fromTop ? (y - y0) / span : (y1 - y - CELL) / span);
+    if (!w) continue;
+    pixel_cube(cx, cy, s, 7, col, w == 2 || outl(cx + s / 2, cy + s / 2));
+  }
+}
+static void tri_at(float x, float y, float s, float rot, Col c) {
+  pen_save(); pen_translate(x, y); pen_rotate(rot); pen_scale(s / 100, s / 100); pen_translate(-44, -50); fill_mesh(&MESH_TRI, c); pen_restore();
+}
+void draw_pickup(int kind, float x, float y, float s, Col col, bool solid) {
+  Col c = solid ? col : cINK(); float z = pen_z(), d = pen_thick();
+  if (kind == PK_PINK) { tri_at(x - s * .26f, y, s * .72f, 0, c); tri_at(x + s * .26f, y, s * .72f, 0, c); }
+  else if (kind == PK_BLUE) {
+    float r = s * .47f, cy = y + s * .08f, bw = s * .22f, bh = s * .17f;
+    fill_circle(x, cy, r, c); fill_rrect(x - bw / 2, cy - r - bh * .8f, bw, bh, bh * .35f, c);
+    if (solid) { float hw = s * .1f; pen_depth(z + .02f, 0); Col y2 = rgb(C_YEL);
+      fill_rrect(x - hw / 2, cy - r * .62f, hw, r * .62f, hw / 2, y2); fill_circle(x, cy, hw * .8f, y2); pen_depth(z, d); }
+  } else if (kind == PK_GREEN) {
+    fill_rrect(x - s * .5f, y - s * .5f, s, s, s * .24f, c);
+    pen_depth(z + .02f, 0); pen_save(); pen_translate(x - s * .2f, y - s * .28f); pen_scale(s * .0056f, s * .0056f); fill_mesh(&MESH_TRI, cBG()); pen_restore(); pen_depth(z, d);
+  } else {
+    tri_at(x - s * .22f, y, s * .8f, 0, c); float b = s * .14f, L = s * .44f, cx = x + s * .5f;
+    fill_rect(cx - L / 2, y - b / 2, L, b, c); fill_rect(cx - b / 2, y - L / 2, b, L, c);
+  }
+}
+static void draw_top(void) {
+  backdrop(st.t, st.scroll);
+  Col ink = cINK();
+  for (int i = 0; i < st.np; i++) {
+    const Pipe *p = &st.p[i]; float top = p->row * CELL;
+    pen_depth(Z_BACK, CUBE);
+    if (p->gate) {
+      float k = .3f, stp = CELL * 1.6f, off = fmodf(st.t * 120, stp) * p->flip;
+      for (float y = -stp; y < VH + stp; y += stp) {
+        float cy = y + off, cx = p->x + CELL, e = edge(cx); if (e <= 0) continue;
+        int g = wipe_e(e, fabsf(cy / VH - .5f) * -2 + 1); if (!g) continue;
+        pen_save(); pen_translate(cx, cy); pen_rotate(p->flip < 0 ? -(float)M_PI / 2 : (float)M_PI / 2); pen_scale(k, k); pen_translate(-44, -50);
+        if (g == 2 || outl(cx, cy)) stroke_mesh(&MESH_TRI, 3 / k, ink); else fill_mesh(&MESH_TRI, ink);
+        pen_restore();
+      }
+      continue;
+    }
+    if (p->flipped) {
+      float e = edge(p->x + CELL); if (e <= 0) continue;
+      float size = GAP / 3 - 6, k = size / 100;
+      for (int j = 0; j < 3; j++) {
+        int w = wipe_e(e, j == 1 ? 1 : .5f); if (!w) continue;
+        float ox = p->x + CELL - size / 2, oy = top + (j + .5f) * GAP / 3 - size / 2;
+        pen_save(); pen_translate(ox, oy); pen_scale(k, k);
+        if (w == 2 || outl(ox + size / 2, oy + size / 2)) stroke_mesh(&MESH_X, 3 / k, ink); else fill_mesh(&MESH_X, ink);
+        pen_restore();
+      }
+      if (p->hasChoice && !p->got) {
+        float s = 44 + sinf(st.t * 6) * 3; int w = wipe_e(e, 1);
+        pen_depth(Z_PLAYER * .5f, .16f);
+        if (w) for (int c = 0; c < 2; c++) draw_pickup(p->choice[c].kind, p->x + CELL, p->choice[c].y, s, pk_col(p->choice[c].kind), !(w == 2 || outl(p->x + CELL, p->choice[c].y)));
+      }
+      continue;
+    }
+    float e = edge(p->x + CELL); if (e <= 0) continue;
+    draw_stack(p->x, 0, top, ink, e, true);
+    draw_stack(p->x, top + GAP, VH, ink, e, false);
+    if (p->tri && !p->got) {
+      float s = 44 + sinf(st.t * 6) * 3; int w = wipe_e(e, 1);
+      pen_depth(Z_PLAYER * .5f, .16f);
+      if (w) draw_pickup(p->kind, p->x + CELL, top + GAP / 2, s, pk_col(p->kind), !(w == 2 || outl(p->x + CELL, top + GAP / 2)));
+    }
+  }
+  /* the tumbling star */
+  float k = R * 2.3f / 100;
+  pen_depth(Z_PLAYER, .22f);
+  pen_save(); pen_translate(BIRD_X, st.y); pen_rotate(st.ang); pen_scale(k, k); pen_translate(-50, -52);
+  if (st.mode == M_OVER) { fill_mesh(&MESH_STAR, cBG()); pen_depth(Z_PLAYER + .02f, .24f); stroke_mesh(&MESH_STAR, 3 / k, ink); }
+  else fill_mesh(&MESH_STAR, (st.shield || st.grace > 0) && !(st.grace > 0 && fmodf(st.t * 12, 2) < 1) ? rgb(C_GREEN) : ink);
+  pen_restore();
+  sparks_draw(&SP);
+  pops_draw(&PO);
+  wipe_draw(&WIPE, CELL, PAD, 7, 0, 0);
+}
+
+static void bar(float x, float y, float w, float k, Col c) { stroke_rrect(x, y, w, 10, 3, 2, cINK()); fill_rrect(x + 2, y + 2, (w - 4) * clampf(k, 0, 1), 6, 2, c); }
+static void draw_bottom(void) {
+  hud_frame("FLAPPY PHILLY");
+  hud_score(st.score, BEST[G_FLAPPY]);
+  char buf[40]; const char *msg = "", *sub = "";
+  if (st.mode == M_READY) msg = "TAP TO FLAP";
+  else if (st.mode == M_OVER) { msg = crashMsg; sub = "TAP TO REWIND"; }
+  else if (st.mode == M_REWIND || wipe_active(&WIPE)) msg = "RESETTING";
+  else if (st.noteT > 0) msg = st.note;
+  else if (st.ff > 0) { snprintf(buf, sizeof buf, ">> %dX", st.mult); msg = buf; }
+  else if (st.slow > 0) msg = "SLOW-MO";
+  else if (st.shield) msg = "SHIELD ON";
+  hud_message(msg, sub);
+  /* power-up timers */
+  float x = 22, y = 176;
+  if (st.ff > 0) { pen_depth(0, 0); draw_pickup(PK_PINK, x + 10, y + 12, 22, rgb(C_PINK), true); snprintf(buf, sizeof buf, "%dX", st.mult); text_at(buf, x + 26, y + 5, 2, cINK()); bar(x, y + 28, 70, st.ff / FF_TIME, rgb(C_PINK)); x += 98; }
+  if (st.slow > 0) { draw_pickup(PK_BLUE, x + 10, y + 12, 22, rgb(C_BLUE), true); text_at("SLOW", x + 26, y + 5, 2, cINK()); bar(x, y + 28, 70, st.slow / SLOW_TIME, rgb(C_BLUE)); x += 98; }
+  if (st.shield) { draw_pickup(PK_GREEN, x + 10, y + 12, 22, rgb(C_GREEN), true); text_at("SHIELD", x + 26, y + 5, 2, cINK()); }
+  if (st.mode == M_READY) hud_hint("A, B, X, UP OR TAP: FLAP     START: PAUSE     L/R: COLOR");
+  else if (st.mode == M_PLAY) { snprintf(buf, sizeof buf, "COLUMNS %d   SPEED %s", st.cols, SETDEF[F_SPEED].opts[SET[F_SPEED]]); hud_hint(buf); }
+}
+static float shake(void) { return st.shake; }
+static bool running(void) { return st.mode == M_PLAY; }
+static void camera(float t, float *yaw, float *pitch) { (void)t; *pitch += st.grav < 0 ? .02f : 0; *yaw += 0; }
+
+const GameDef GAME_FLAPPY = {"FLAPPY PHILLY", G_FLAPPY, start, update, draw_top, draw_bottom, shake, camera, running};
