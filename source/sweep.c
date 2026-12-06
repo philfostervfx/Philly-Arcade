@@ -22,7 +22,7 @@ static const char *TIPS[] = {"TIP: YOUR FIRST TAP IS ALWAYS SAFE", "TIP: NUMBERS
 static const char *crashMsg = "BOOM.", *tip = "", *lastTip = "";
 
 static void layout(void) {
-  cell = minf((VW - 14) / st.cols, (VH - 30) / st.rows) * .84f; ox = (VW - cell * st.cols) / 2; oy = (VH - cell * st.rows) / 2;
+  cell = minf((VW - 14) / st.cols, (VH - 30) / st.rows) * .94f; ox = (VW - cell * st.cols) / 2; oy = (VH - cell * st.rows) / 2;
   bcell = floorf(minf(314.f / st.cols, 202.f / st.rows)); box = floorf((BOT_W - bcell * st.cols) / 2); boy = 34 + floorf((204 - bcell * st.rows) / 2);
 }
 static void new_board(int level, int score) {
@@ -154,6 +154,7 @@ static void update(const Input *in, float dt) {
   for (int i = 0; i < st.rows * st.cols; i++) if (st.c[i].pop > 0) st.c[i].pop = maxf(0, st.c[i].pop - dt * 6);
   sparks_step(&SP, dt, 1); pops_step(&PO, dt, 0);
   if (st.mode == M_OVER) st.dead += dt;
+  LIVE[G_SWEEP] = st.score;
   if (st.mode == M_WON) { st.wonT += dt; if (st.wonT > 1.6f) { new_board(SET[W_LEVELUP] ? st.level + 1 : st.level, st.score); sfx(SFX_CUT); } }
 }
 
@@ -167,11 +168,11 @@ static void draw_cell(int i, float x, float y, float s, float pixel, bool top) {
   bool out = top && rippled(lost(), st.dead, st.cx, st.cy, x, y);
   if (!top && lost()) out = st.dead * RIPPLE > hypotf(ox + (i % st.cols + .5f) * cell - st.cx, oy + (i / st.cols + .5f) * cell - st.cy);
   Col ink = cINK(), blue = rgb(C_BLUE);
-  if (top) pen_depth(Z_BACK + s * .01f * .5f, s * .01f);
+  if (top) pen_depth(c->open ? Z_BACK : Z_MID, s * .01f);
   if (!c->open) {
     bool showX = lost() && c->x && !c->flag;
     if (!showX) { float w = s * k; if (out) stroke_rrect(x - w / 2, y - w / 2, w, w, w * .16f, 3 * pixel, ink); else fill_rrect(x - w / 2, y - w / 2, w, w, w * .16f, ink); }
-    if (top) pen_depth(Z_BACK + s * .01f * .5f + .02f, .06f);
+    if (top) pen_depth(Z_MID + .25f, .06f);
     if (c->flag && c->autoF) shape(&MESH_X, x, y, s * .62f * k, 0, blue, false, 0);
     else if (c->flag) shape(&MESH_X, x, y, s * .62f * k, 0, blue, true, 4 * pixel);
     if (showX) shape(&MESH_X, x, y, s * .72f, 0, ink, out, 3 * pixel);
@@ -185,11 +186,11 @@ static void draw_cell(int i, float x, float y, float s, float pixel, bool top) {
   else { float d = maxf(3 * pixel, s * .07f); fill_rect(x - d / 2, y - d / 2, d, d, ink); }
 }
 static void draw_top(void) {
-  backdrop(st.t, st.t * 20);
+  backdrop(0, 0);
   float pad = maxf(4, cell * .14f), s = cell - pad;
   for (int i = 0; i < st.rows * st.cols; i++) { float x, y; center(i, &x, &y); draw_cell(i, x, y, s, 1, true); }
   if (st.curShown && st.mode != M_OVER && st.mode != M_REWIND) {
-    float x, y; center(st.cur, &x, &y); pen_depth(Z_BACK + s * .01f + .05f, .08f); stroke_rrect(x - cell / 2 + 1, y - cell / 2 + 1, cell - 2, cell - 2, 6, 6, cPINK());
+    float x, y; center(st.cur, &x, &y); pen_depth(Z_PLAYER, .08f); stroke_rrect(x - cell / 2 + 1, y - cell / 2 + 1, cell - 2, cell - 2, 6, 6, cPINK());
   }
   sparks_draw(&SP); pops_draw(&PO);
   if ((st.mode == M_OVER || st.mode == M_REWIND) && *tip) { Col bk = cINK(); pen_depth(Z_POP, .12f); text_c(tip, VW / 2, VH - 40, minf(4, (VW - 60) / (text_width(tip) + 4.f)), cBG(), &bk); }
@@ -219,5 +220,5 @@ static void draw_bottom(void) {
 }
 static float shake(void) { return st.shake; }
 static bool running(void) { return st.mode == M_PLAY || st.mode == M_READY; }
-static void camera(float t, float *yaw, float *pitch) { *pitch += .07f + sinf(t * .3f) * .015f; *yaw += sinf(t * .23f) * .04f; }
+static void camera(float t, float *yaw, float *pitch) { (void)t; (void)yaw; (void)pitch; }
 const GameDef GAME_SWEEP = {"PHILLY SWEEPER", G_SWEEP, start, update, draw_top, draw_bottom, shake, camera, running};

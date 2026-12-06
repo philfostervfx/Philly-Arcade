@@ -4,7 +4,7 @@
 
 const GameDef *const GAMES[GAME_COUNT] = {&GAME_FLAPPY, &GAME_STACK, &GAME_SWEEP};
 
-enum { ST_MENU, ST_GAME, ST_PAUSE, ST_SETTINGS, ST_ABOUT };
+enum { ST_MENU, ST_GAME, ST_PAUSE, ST_SETTINGS, ST_ABOUT, ST_UNLOCKS };
 static int state = ST_MENU, menuSel = 0, lastGame = 0, gameId = 0, pauseSel = 0;
 static float T = 0, carX = 0, stateT = 0;
 static int setTab = 0, setRow = 0, setScroll = 0, setFrom = ST_MENU, confirmRow = -1; static float confirmT = 0;
@@ -14,28 +14,37 @@ static bool dirty = false;
 static float baseRoll, basePitch, tiltYaw, tiltPitch, stickYaw, stickPitch; static bool tiltInit = false;
 
 /* ---------------- shared pieces ---------------- */
-void backdrop(float t, float scroll) {
-  Col bg = cBG(), ink = cINK(), tint = {lerpf(bg.r, ink.r, .08f), lerpf(bg.g, ink.g, .08f), lerpf(bg.b, ink.b, .08f)};
-  static const struct { float x, y, s; int kind; float layer; } F[] = {
-    {80, 120, 120, 0, 1}, {300, 470, 90, 1, 0}, {520, 160, 140, 2, 1}, {760, 420, 110, 0, 0}, {980, 110, 100, 3, 1},
-    {1180, 470, 130, 1, 1}, {1400, 230, 90, 2, 0}, {170, 330, 70, 3, 0}, {640, 560, 80, 1, 1}, {1300, 40, 70, 0, 0},
-    {880, 270, 60, 4, 1}, {420, 60, 60, 4, 0}, {1080, 340, 70, 4, 0},
-  };
-  const float WRAP = 1600;
-  for (size_t i = 0; i < sizeof F / sizeof F[0]; i++) {
-    float z = F[i].layer ? -7.f : -3.5f, par = F[i].layer ? .12f : .3f;
-    float x = fmodf(F[i].x - scroll * par, WRAP); if (x < -200) x += WRAP; x -= 300;
-    float y = F[i].y + sinf(t * .6f + i) * 6;
-    pen_depth(z, .2f);
-    switch (F[i].kind) {
-      case 0: shape(&MESH_X, x, y, F[i].s, 0, tint, false, 0); break;                                 /* X's only slide */
-      case 1: shape(&MESH_STAR, x, y, F[i].s, t * .25f + i, tint, false, 0); break;
-      case 2: shape(&MESH_TRI, x, y, F[i].s, (float)M_PI, tint, false, 0); break;                      /* points the way it moves */
-      case 3: shape(&MESH_BOLT, x, y, F[i].s, 0, tint, false, 0); break;
-      default: fill_rrect(x - F[i].s / 2, y - F[i].s / 2, F[i].s, F[i].s, F[i].s * .18f, tint); break;
-    }
+static void backdrop_kind(int kind, float sx, float sy) {
+  /* a very light texture far behind the game; it drifts slower than the play for a little parallax */
+  if (kind == 3) return;
+  static const float AMT[6] = {.03f, .07f, .045f, 0, .055f, .05f};
+  Col bg = cBG(), ink = cINK(); float amt = AMT[kind];
+  Col tint = {lerpf(bg.r, ink.r, amt), lerpf(bg.g, ink.g, amt), lerpf(bg.b, ink.b, amt)};
+  pen_depth(Z_FAR, 0);
+  const float C = 40, M = 120;
+  float ox = -fmodf(sx, C), oy = fmodf(sy, C); if (oy > 0) oy -= C;
+  if (kind == 0) {
+    for (float x = ox - M; x < VW + M; x += C) for (float y = oy - M; y < VH + M; y += C) fill_rrect(x + 3, y + 3, C - 6, C - 6, 7, tint);
+  } else if (kind == 1) {
+    int r = 0; float D = 20, oxd = -fmodf(sx, D * 2);
+    for (float y = oy - M; y < VH + M; y += D, r++) for (float x = oxd - M + (r % 2) * D; x < VW + M; x += D * 2) fill_rect(x - 3, y - 3, 6, 6, tint);
+  } else if (kind == 2) {
+    for (float x = ox - M; x < VW + M; x += C) fill_rect(x - 1, -M, 2, VH + 2 * M, tint);
+    for (float y = oy - M; y < VH + M; y += C) fill_rect(-M, y - 1, VW + 2 * M, 2, tint);
+  } else {
+    /* scattered little stars or X's on an 80-unit grid, each nudged by a fixed hash */
+    const float S = 80; float ox2 = -fmodf(sx, S), oy2 = fmodf(sy, S); if (oy2 > 0) oy2 -= S;
+    int base = (int)floorf(sx / S), basey = (int)floorf(-sy / S);
+    int i = 0;
+    for (float x = ox2 - M; x < VW + M; x += S, i++) { int j = 0; for (float y = oy2 - M; y < VH + M; y += S, j++) {
+      int hx = base + i, hy = basey + j; float h = sinf(hx * 12.9898f + hy * 78.233f) * 43758.55f; h -= floorf(h);
+      float h2 = sinf(hx * 39.34f + hy * 11.13f) * 2381.9f; h2 -= floorf(h2);
+      float px = x + 18 + h * 44, py = y + 18 + h2 * 44, sz = 9 + h * 6;
+      if (kind == 4) shape(&MESH_STAR, px, py, sz, h2 * 6.28f, tint, false, 0); else shape(&MESH_X, px, py, sz * .8f, 0, tint, false, 0);
+    } }
   }
 }
+void backdrop(float sx, float sy) { backdrop_kind(SET[S_BG], sx, sy); }
 /* a little picture of each game; works on both screens */
 static void game_icon(int g, float x, float y, float size, float t, bool top) {
   Col ink = cINK(); float k = size / 100;
@@ -75,7 +84,7 @@ static void button(float x, float y, float w, float h, const char *label, bool s
   text_c(label, x + w / 2, y + h / 2, u, sel ? bg : ink, NULL);
 }
 static void pause_button(void) {
-  Col ink = cINK(); stroke_rrect(286, 4, 30, 24, 5, 2, ink); fill_rect(295, 10, 4, 12, ink); fill_rect(303, 10, 4, 12, ink);
+  Col ink = gameId == G_FLAPPY ? cBG() : cINK();   /* Flappy's score card has an ink bar up top */ stroke_rrect(286, 4, 30, 24, 5, 2, ink); fill_rect(295, 10, 4, 12, ink); fill_rect(303, 10, 4, 12, ink);
 }
 
 /* ---------------- state changes ---------------- */
@@ -96,30 +105,39 @@ static void close_settings(void) {
 }
 
 /* ---------------- main menu ---------------- */
-static const char *MENU_BTN[3] = {"SETTINGS", "ABOUT", "QUIT"};
+static const char *MENU_BTN[4] = {"SETTINGS", "UNLOCKS", "", "QUIT"};   /* the third is the smiley (about) */
+static const float BTN_X[4] = {8, 108, 208, 262}, BTN_W[4] = {96, 96, 50, 50};
+static int unlockSel = 0;
+static char toast[48]; static float toastT = 0; static int toastQ[16], toastN = 0;
+static int next_unlocked(int kind, int cur, int dir) {
+  int n = kind == 0 ? THEME_COUNT : SETDEF[S_BG].count;
+  for (int k = 1; k <= n; k++) { int v = ((cur + dir * k) % n + n) % n; if (is_unlocked(kind, v)) return v; }
+  return cur;
+}
 static void menu_update(const Input *in, Frame *f) {
   int prev = menuSel;
   if (in->down & K_DOWN) menuSel = menuSel < 2 ? menuSel + 1 : menuSel < 3 ? 3 : menuSel;
   if (in->down & K_UP) menuSel = menuSel >= 3 ? 2 : menuSel > 0 ? menuSel - 1 : 0;
-  if (in->down & K_RIGHT) menuSel = menuSel < 3 ? (menuSel + 1) % 3 : menuSel < 5 ? menuSel + 1 : 5;
+  if (in->down & K_RIGHT) menuSel = menuSel < 3 ? (menuSel + 1) % 3 : menuSel < 6 ? menuSel + 1 : 6;
   if (in->down & K_LEFT) menuSel = menuSel < 3 ? (menuSel + 2) % 3 : menuSel > 3 ? menuSel - 1 : 3;
   if (menuSel != prev) sfx(SFX_MOVE);
   if (menuSel < 3) lastGame = menuSel;
   int act = -1;
   if (in->down & (K_A | K_START)) act = menuSel;
   for (int i = 0; i < 3; i++) if (hit(in, 8, 30 + i * 48, 304, 44)) act = i;
-  for (int i = 0; i < 3; i++) if (hit(in, 8 + i * 104, 178, 96, 30)) act = 3 + i;
-  if (in->down & K_SELECT) act = 5;
+  for (int i = 0; i < 4; i++) if (hit(in, BTN_X[i], 178, BTN_W[i], 30)) act = 3 + i;
+  if (in->down & K_SELECT) act = 6;
   if (act >= 0) {
     menuSel = act;
     if (act < 3) start_game(act);
     else if (act == 3) open_settings(0, ST_MENU);
-    else if (act == 4) { go(ST_ABOUT); sfx(SFX_SELECT); }
+    else if (act == 4) { unlockSel = 0; go(ST_UNLOCKS); sfx(SFX_SELECT); }
+    else if (act == 5) { go(ST_ABOUT); sfx(SFX_SELECT); }
     else f->quit = true;
   }
 }
 static void menu_top(void) {
-  backdrop(T, T * 40);
+  backdrop(T * 12, 0);
   Col ink = cINK();
   pen_depth(.4f, .26f); text_c("PHILLY ARCADE", VW / 2, 84, 9, ink, NULL);
   carX += (lastGame - carX) * minf(1, .016f * 10);
@@ -152,7 +170,11 @@ static void menu_bottom(void) {
     snprintf(b, sizeof b, "BEST %d    PLAYED %d", BEST[i], PLAYED[i]); text_at(b, 62, y + 29, 1, sel ? bg : ink);
     if (sel) { float n = fmodf(T * 1.5f, 1) < .5f ? 0 : 3; shape(&MESH_TRI, 292 + n, y + 22, 16, 0, bg, false, 0); }
   }
-  for (int i = 0; i < 3; i++) button(8 + i * 104, 178, 96, 30, MENU_BTN[i], menuSel == 3 + i, 2);
+  for (int i = 0; i < 4; i++) {
+    button(BTN_X[i], 178, BTN_W[i], 30, MENU_BTN[i], menuSel == 3 + i, 2);
+    if (i == 2) { bool on = menuSel == 5; smiley(BTN_X[i] + BTN_W[i] / 2, 193, 22, on ? rgb(C_YEL) : rgb(C_YEL), rgb(C_INK), rgb(C_PINK)); (void)on; }
+  }
+
   text_c("D-PAD: CHOOSE    A: PLAY    SELECT: QUIT", BOT_W / 2, 226, 1, ink, NULL);
 }
 
@@ -161,7 +183,8 @@ static void menu_bottom(void) {
 static int tab_rows(int t) { int n = SETTABS[t].last - SETTABS[t].first + 1; return t == 0 ? n + 2 : n; }   /* system tab: + two reset rows */
 static int row_set(int t, int r) { int n = SETTABS[t].last - SETTABS[t].first + 1; return r < n ? SETTABS[t].first + r : -1; }
 static void change(int s, int dir) {
-  int c = SETDEF[s].count; SET[s] = (SET[s] + dir + c) % c; settings_apply(); dirty = true;
+  int c = SETDEF[s].count;
+  if (s == S_THEME || s == S_BG) SET[s] = next_unlocked(s == S_THEME ? 0 : 1, SET[s], dir); else SET[s] = (SET[s] + dir + c) % c; settings_apply(); dirty = true;
   if (s == S_MUSIC) { music(false); music(SET[S_MUSIC] > 0); }
   sfx(SFX_MOVE);
 }
@@ -199,7 +222,7 @@ static void settings_update(const Input *in) {
   if (setRow >= setScroll + ROWS_VIS) setScroll = setRow - ROWS_VIS + 1;
 }
 static void settings_top(const Input *in) {
-  backdrop(T, T * 30);
+  backdrop(T * 12, 0);
   Col ink = cINK(), bg = cBG(); char b[64];
   pen_depth(.1f, .1f); text_c(SETTABS[setTab].name, VW / 2, 50, 4, ink, NULL);
   int s = row_set(setTab, setRow);
@@ -208,6 +231,8 @@ static void settings_top(const Input *in) {
   pen_depth(.3f, .22f); text_c(label, VW / 2, 170, minf(8, (VW - 80) / (float)text_width(label)), ink, NULL);
   if (s >= 0) { snprintf(b, sizeof b, "< %s >", SETDEF[s].opts[SET[s]]); pen_depth(.6f, .2f); text_c(b, VW / 2, 300, minf(9, (VW - 120) / (float)text_width(b)), bg, &ink); }
   else if (confirmRow == setRow) { pen_depth(.6f, .2f); Col red = rgb(C_RED); text_c("PRESS A AGAIN", VW / 2, 300, 7, rgb(C_YEL), &red); }
+  if (s == S_THEME || s == S_BG) { char nb[48]; int k = 0, n = s == S_THEME ? THEME_COUNT : SETDEF[S_BG].count; for (int v = 0; v < n; v++) k += is_unlocked(s == S_THEME ? 0 : 1, v);
+    snprintf(nb, sizeof nb, "%d OF %d UNLOCKED. MORE IN UNLOCKS", k, n); pen_depth(.1f, 0); text_c(nb, VW / 2, 360, 3, ink, NULL); }
   pen_depth(.1f, .08f); text_c(help, VW / 2, 410, minf(3.5f, (VW - 60) / (float)text_width(help)), ink, NULL);
   /* depth demo: brand shapes floating at different depths */
   float depth = SET[S_3D] / 2.f;
@@ -269,7 +294,7 @@ static void pause_bottom(void) {
 
 /* ---------------- about ---------------- */
 static void about_top(void) {
-  backdrop(T, T * 30);
+  backdrop(T * 12, 0);
   pen_depth(.4f, .3f); smiley(VW / 2, 230, 300, rgb(C_YEL), rgb(C_INK), rgb(C_PINK));
   Col ink = cINK();
   pen_depth(.2f, .15f); text_c("PHILLY ARCADE", VW / 2, 450, 7, ink, NULL);
@@ -288,6 +313,83 @@ static void about_bottom(void) {
   button(236, 208, 80, 28, "BACK", false, 2);
 }
 
+/* ---------------- unlocks ---------------- */
+static const char *unlock_name(int i) { const Unlock *u = &UNLOCKS[i]; return u->kind == 0 ? THEMES[u->value].name : SETDEF[S_BG].opts[u->value]; }
+static int unl_at(int row, int col) { int k = 0; for (int i = 0; i < UNLOCK_COUNT; i++) if (UNLOCKS[i].kind == row) { if (k == col) return i; k++; } return -1; }
+static void lock_icon(float x, float y, float s, Col c) {
+  stroke_rrect(x - s * .28f, y - s * .62f, s * .56f, s * .6f, s * .26f, s * .14f, c);
+  fill_rrect(x - s * .42f, y - s * .2f, s * .84f, s * .62f, s * .12f, c);
+}
+static void unlocks_update(const Input *in) {
+  int r = unlockSel / 6, c = unlockSel % 6;
+  if (in->down & K_LEFT) c = (c + 5) % 6; if (in->down & K_RIGHT) c = (c + 1) % 6;
+  if (in->down & (K_UP | K_DOWN)) r ^= 1;
+  if (r * 6 + c != unlockSel) { unlockSel = r * 6 + c; sfx(SFX_MOVE); }
+  bool use = in->down & K_A;
+  for (int rr = 0; rr < 2; rr++) for (int cc = 0; cc < 6; cc++) if (hit(in, 9 + cc * 51, 46 + rr * 72, 46, 46)) { unlockSel = rr * 6 + cc; use = true; }
+  if (in->down & K_B || hit(in, 236, 208, 80, 28)) { settings_save(); go(ST_MENU); sfx(SFX_BACK); return; }
+  if (use) {
+    int i = unl_at(unlockSel / 6, unlockSel % 6); const Unlock *u = &UNLOCKS[i];
+    if (is_unlocked(u->kind, u->value)) { SET[u->kind == 0 ? S_THEME : S_BG] = u->value; settings_apply(); dirty = true; sfx(SFX_SELECT); }
+    else sfx(SFX_BACK);
+  }
+}
+static void unlocks_top(void) {
+  int i = unl_at(unlockSel / 6, unlockSel % 6); const Unlock *u = &UNLOCKS[i]; bool open = is_unlocked(u->kind, u->value);
+  const Theme *keep = TH; if (u->kind == 0) TH = &THEMES[u->value];
+  pen_depth(Z_FAR - .3f, 0); fill_rect(-300, -300, VW + 600, VH + 600, cBG());
+  backdrop_kind(u->kind == 1 ? u->value : SET[S_BG], T * 12, 0);
+  Col ink = cINK(); char b[64];
+  /* a little scene so you can judge the look */
+  pen_depth(Z_BACK, 0);
+  for (int k = 0; k < 6; k++) { pixel_cube(640, 40 + k * 40 + 3, 34, 7, ink, false); pixel_cube(680, 40 + k * 40 + 3, 34, 7, ink, false); }
+  for (int k = 0; k < 3; k++) { pixel_cube(640, 480 + k * 40 + 3, 34, 7, ink, false); pixel_cube(680, 480 + k * 40 + 3, 34, 7, ink, false); }
+  pen_depth(Z_PLAYER, 0); shape(&MESH_STAR, 420, 330 + sinf(T * 3) * 16, 70, T * 2, ink, false, 0);
+  pen_depth(Z_MID, 0); shape(&MESH_TRI, 860, 370, 44, 0, cPINK(), false, 0); shape(&MESH_X, 860, 250, 40, 0, ink, false, 0);
+  pen_depth(Z_POP, 0); Col bgc = cBG();
+  text_c(unlock_name(i), 300, 120, 9, open ? bgc : bgc, &ink);
+  pen_depth(Z_MID, 0); text_c(u->kind == 0 ? "COLOR" : "BACKGROUND", 300, 200, 3, ink, NULL);
+  if (!open) { pen_depth(Z_POP, 0); Col red = rgb(C_RED); lock_icon(300, 470, 70, ink); unlock_need(i, b, sizeof b); text_c(b, VW / 2, 560, minf(3.5f, (VW - 40) / (float)text_width(b)), rgb(C_YEL), &red); }
+  TH = keep;
+}
+static void unlocks_bottom(void) {
+  Col ink = cINK(), bg = cBG(); char b[64];
+  fill_rect(0, 0, BOT_W, BOT_H, bg);
+  fill_rect(0, 0, BOT_W, 28, ink); text_at("UNLOCKS", 10, 7, 2, bg);
+  snprintf(b, sizeof b, "%d OF %d", unlock_total(), UNLOCK_COUNT); text_at(b, 310 - text_width(b) * 2, 7, 2, bg);
+  for (int r = 0; r < 2; r++) {
+    text_at(r ? "BACKGROUNDS" : "COLORS", 10, 34 + r * 72, 1, ink);
+    for (int c = 0; c < 6; c++) {
+      int i = unl_at(r, c); const Unlock *u = &UNLOCKS[i]; float x = 9 + c * 51, y = 46 + r * 72; bool open = is_unlocked(u->kind, u->value);
+      bool on = (u->kind == 0 ? SET[S_THEME] : SET[S_BG]) == u->value, sel = unlockSel == r * 6 + c;
+      if (!open) { fill_rrect(x, y, 46, 46, 8, ink); lock_icon(x + 23, y + 26, 22, bg); }
+      else if (u->kind == 0) {
+        const Theme *t = &THEMES[u->value]; fill_rrect(x, y, 46, 46, 8, rgb(t->ink)); fill_rrect(x + 3, y + 3, 40, 40, 6, rgb(t->bg));
+        shape(&MESH_STAR, x + 17, y + 21, 18, 0, rgb(t->ink), false, 0); fill_rrect(x + 29, y + 26, 10, 10, 3, rgb(t->pink));
+      } else {
+        stroke_rrect(x + 1, y + 1, 44, 44, 8, 2, ink);
+        Col tint = {lerpf(bg.r, ink.r, .35f), lerpf(bg.g, ink.g, .35f), lerpf(bg.b, ink.b, .35f)};
+        switch (u->value) {
+          case 0: for (int a = 0; a < 3; a++) for (int d = 0; d < 3; d++) fill_rrect(x + 6 + a * 12, y + 6 + d * 12, 10, 10, 3, tint); break;
+          case 1: for (int a = 0; a < 5; a++) for (int d = 0; d < 5; d++) if ((a + d) % 2 == 0) fill_rect(x + 7 + a * 7, y + 7 + d * 7, 4, 4, tint); break;
+          case 2: for (int a = 1; a < 4; a++) { fill_rect(x + a * 11.5f, y + 4, 1, 38, tint); fill_rect(x + 4, y + a * 11.5f, 38, 1, tint); } break;
+          case 3: text_c("NONE", x + 23, y + 23, 1, tint, NULL); break;
+          case 4: shape(&MESH_STAR, x + 14, y + 15, 10, .4f, tint, false, 0); shape(&MESH_STAR, x + 32, y + 22, 9, 1, tint, false, 0); shape(&MESH_STAR, x + 18, y + 34, 9, 2, tint, false, 0); break;
+          default: shape(&MESH_X, x + 14, y + 14, 9, 0, tint, false, 0); shape(&MESH_X, x + 32, y + 20, 9, 0, tint, false, 0); shape(&MESH_X, x + 20, y + 33, 9, 0, tint, false, 0); break;
+        }
+      }
+      if (sel) stroke_rrect(x - 3, y - 3, 52, 52, 10, 3, cPINK());
+      if (on) { fill_rrect(x + 30, y - 5, 20, 12, 4, ink); text_c("ON", x + 40, y + 1, 1, bg, NULL); }
+    }
+  }
+  int i = unl_at(unlockSel / 6, unlockSel % 6); const Unlock *u = &UNLOCKS[i];
+  text_at(unlock_name(i), 10, 172, 2, ink);
+  const char *need = is_unlocked(u->kind, u->value) ? ((u->kind == 0 ? SET[S_THEME] : SET[S_BG]) == u->value ? "IN USE" : "A OR TAP TO USE") : unlock_need(i, b, sizeof b);
+  text_at(need, 10, 192, 1, ink);
+  text_at("D-PAD: CHOOSE   B: BACK", 10, 224, 1, ink);
+  button(236, 208, 80, 28, "BACK", false, 2);
+}
+
 /* ---------------- camera ---------------- */
 static void camera(const Input *in, float dt, Frame *f) {
   float ty = 0, tp = 0;
@@ -297,10 +399,10 @@ static void camera(const Input *in, float dt, Frame *f) {
     float follow = minf(1, dt * .5f); baseRoll += (roll - baseRoll) * follow; basePitch += (pit - basePitch) * follow;   /* slowly re-centres */
     float dp = pit - basePitch; if (dp > (float)M_PI) dp -= 2 * (float)M_PI; if (dp < -(float)M_PI) dp += 2 * (float)M_PI;
     float sg = SET[S_TILT] == 2 ? -1.f : 1.f;
-    ty = clampf((roll - baseRoll) * 1.1f, -.3f, .3f) * sg; tp = clampf(dp * .7f, -.22f, .22f) * sg;
+    ty = clampf((roll - baseRoll) * .12f, -.035f, .035f) * sg; tp = clampf(dp * .08f, -.025f, .025f) * sg;   /* about 2 degrees max */
   }
-  tiltYaw += (ty - tiltYaw) * minf(1, dt * 8); tiltPitch += (tp - tiltPitch) * minf(1, dt * 8);
-  float sy = SET[S_CSTICK] ? in->cx * .35f : 0, spi = SET[S_CSTICK] ? -in->cy * .25f : 0;
+  tiltYaw += (ty - tiltYaw) * minf(1, dt * 3); tiltPitch += (tp - tiltPitch) * minf(1, dt * 3);
+  float sy = SET[S_CSTICK] ? in->cx * .05f : 0, spi = SET[S_CSTICK] ? -in->cy * .035f : 0;
   stickYaw += (sy - stickYaw) * minf(1, dt * 6); stickPitch += (spi - stickPitch) * minf(1, dt * 6);
   f->yaw = tiltYaw + stickYaw; f->pitch = tiltPitch + stickPitch;
 }
@@ -314,18 +416,23 @@ void app_init(void) {
 void app_exit(void) { settings_save(); }
 void app_frame(const Input *in0, float dt, Frame *f) {
   Input in = *in0; T += dt; stateT += dt; f->quit = false;
-  if (in.down & (K_ZL | K_ZR)) { SET[S_THEME] = (SET[S_THEME] + (in.down & K_ZR ? 1 : THEME_COUNT - 1)) % THEME_COUNT; settings_apply(); dirty = true; sfx(SFX_CLICK); }
+  if (in.down & (K_ZL | K_ZR)) { SET[S_THEME] = next_unlocked(0, SET[S_THEME], in.down & K_ZR ? 1 : -1); settings_apply(); dirty = true; sfx(SFX_CLICK); }
   camera(&in, dt, f);
+  { int u; while ((u = unlock_check()) >= 0 && toastN < 16) toastQ[toastN++] = u; }      /* several can land at once: show them one by one */
+  if (toastT > 0) toastT -= dt;
+  if (toastT <= 0 && toastN > 0) { int u = toastQ[0]; memmove(toastQ, toastQ + 1, sizeof(int) * --toastN);
+    snprintf(toast, sizeof toast, "UNLOCKED %s: %s", UNLOCKS[u].kind ? "BACKGROUND" : "COLOR", unlock_name(u)); toastT = 2.6f; sfx(SFX_CLEAR); }
   f->shx = f->shy = 0;
   switch (state) {
     case ST_MENU: menu_update(&in, f); break;
+    case ST_UNLOCKS: unlocks_update(&in); break;
     case ST_ABOUT: if ((in.down & (K_B | K_A | K_START)) || hit(&in, 236, 208, 80, 28)) { go(ST_MENU); sfx(SFX_BACK); } break;
     case ST_SETTINGS: settings_update(&in); break;
     case ST_PAUSE: pause_update(&in); break;
     case ST_GAME: {
       const GameDef *g = GAMES[gameId];
       if ((in.down & K_START) || hit(&in, 280, 0, 40, 32)) { if (in.touchDown) in.touchDown = false; pauseSel = 0; go(ST_PAUSE); sfx(SFX_CLICK); break; }
-      if ((in.down & (K_L | K_R)) && gameId != G_SWEEP) { SET[S_THEME] = (SET[S_THEME] + (in.down & K_R ? 1 : THEME_COUNT - 1)) % THEME_COUNT; settings_apply(); dirty = true; }
+      if ((in.down & (K_L | K_R)) && gameId != G_SWEEP) { SET[S_THEME] = next_unlocked(0, SET[S_THEME], in.down & K_R ? 1 : -1); settings_apply(); dirty = true; }
       if (in.down & K_SELECT) { settings_save(); go(ST_MENU); menuSel = gameId; music(SET[S_MUSIC] > 0); sfx(SFX_BACK); break; }
       g->update(&in, dt);
       if (SET[S_SHAKE]) { float s = g->shake(); if (s > 0) { f->shx = (frand() - .5f) * s * .01f; f->shy = (frand() - .5f) * s * .01f; } }
@@ -343,15 +450,19 @@ void app_frame(const Input *in0, float dt, Frame *f) {
     case ST_MENU: menu_top(); break;
     case ST_SETTINGS: settings_top(&in); break;
     case ST_ABOUT: about_top(); break;
+    case ST_UNLOCKS: unlocks_top(); break;
     case ST_GAME: GAMES[gameId]->draw_top(); break;
     case ST_PAUSE: { GAMES[gameId]->draw_top(); Col ink = cINK(); pen_depth(Z_POP + .3f, .2f);
       if (fmodf(T, 1.2f) < .9f) text_c("PAUSED", VW / 2, VH / 2, 12, cBG(), &ink); break; }
   }
+  if (toastT > 0) { Col ink = cINK(), pk = cPINK(); pen_depth(Z_WIPE + .05f, 0); float y = toastT > 2.4f ? VH + 40 - (2.6f - toastT) * 500 : VH - 50;
+    fill_rect(0, y - 34, VW, 68, ink); text_c(toast, VW / 2, y, minf(5, (VW - 60) / (float)text_width(toast)), pk, NULL); }
   pen_begin(&f->bot, false);
   switch (state) {
     case ST_MENU: menu_bottom(); break;
     case ST_SETTINGS: settings_bottom(); break;
     case ST_ABOUT: about_bottom(); break;
+    case ST_UNLOCKS: unlocks_bottom(); break;
     case ST_GAME: GAMES[gameId]->draw_bottom(); pause_button(); break;
     case ST_PAUSE: pause_bottom(); break;
   }

@@ -205,6 +205,7 @@ static void update(const Input *in, float dt) {
 #endif
   if (in->down & K_Y) { /* handled by the app (sound) */ }
   step(dt * speed_scale(SET[F_SPEED]));
+  LIVE[G_FLAPPY] = st.score;
 }
 
 /* ---------------- drawing ---------------- */
@@ -228,26 +229,25 @@ static void draw_stack(float x, float y0, float y1, Col col, float e, bool fromT
   }
 }
 static void tri_at(float x, float y, float s, float rot, Col c) {
-  pen_save(); pen_translate(x, y); pen_rotate(rot); pen_scale(s / 100, s / 100); pen_translate(-44, -50); fill_mesh(&MESH_TRI, c); pen_restore();
+  pen_save(); pen_translate(x, y); pen_rotate(rot); pen_scale(s / 100, s / 100); pen_translate(-MESH_TRI.w / 2, -MESH_TRI.h / 2); fill_mesh(&MESH_TRI, c); pen_restore();
 }
 void draw_pickup(int kind, float x, float y, float s, Col col, bool solid) {
   Col c = solid ? col : cINK(); float z = pen_z(), d = pen_thick();
   if (kind == PK_PINK) { tri_at(x - s * .26f, y, s * .72f, 0, c); tri_at(x + s * .26f, y, s * .72f, 0, c); }
-  else if (kind == PK_BLUE) {
-    float r = s * .47f, cy = y + s * .08f, bw = s * .22f, bh = s * .17f;
-    fill_circle(x, cy, r, c); fill_rrect(x - bw / 2, cy - r - bh * .8f, bw, bh, bh * .35f, c);
-    if (solid) { float hw = s * .1f; pen_depth(z + .02f, 0); Col y2 = rgb(C_YEL);
-      fill_rrect(x - hw / 2, cy - r * .62f, hw, r * .62f, hw / 2, y2); fill_circle(x, cy, hw * .8f, y2); pen_depth(z, d); }
-  } else if (kind == PK_GREEN) {
+  else if (kind == PK_BLUE) {                       /* slow-mo: an hourglass */
+    shape(&MESH_HOURGLASS, x, y, s * .92f, 0, c, false, 0);
+  } else if (kind == PK_GREEN) {                     /* shield: a plus (a sideways X) on a green square */
+    Col mark = solid ? rgb(C_YEL) : cBG();
     fill_rrect(x - s * .5f, y - s * .5f, s, s, s * .24f, c);
-    pen_depth(z + .02f, 0); pen_save(); pen_translate(x - s * .2f, y - s * .28f); pen_scale(s * .0056f, s * .0056f); fill_mesh(&MESH_TRI, cBG()); pen_restore(); pen_depth(z, d);
-  } else {
-    tri_at(x - s * .22f, y, s * .8f, 0, c); float b = s * .14f, L = s * .44f, cx = x + s * .5f;
-    fill_rect(cx - L / 2, y - b / 2, L, b, c); fill_rect(cx - b / 2, y - L / 2, b, L, c);
+    pen_depth(z + .02f, 0); shape(&MESH_X, x, y, s * .62f, (float)M_PI / 4, mark, false, 0); pen_depth(z, d);
+  } else {                                           /* +5: a lightning bolt coin */
+    Col mark = solid ? rgb(C_YEL) : cBG();
+    fill_circle(x, y, s * .5f, c);
+    pen_depth(z + .02f, 0); shape(&MESH_BOLT, x, y, s * .6f, 0, mark, false, 0); pen_depth(z, d);
   }
 }
 static void draw_top(void) {
-  backdrop(st.t, st.scroll);
+  backdrop(st.scroll * .35f, 0);
   Col ink = cINK();
   for (int i = 0; i < st.np; i++) {
     const Pipe *p = &st.p[i]; float top = p->row * CELL;
@@ -257,7 +257,7 @@ static void draw_top(void) {
       for (float y = -stp; y < VH + stp; y += stp) {
         float cy = y + off, cx = p->x + CELL, e = edge(cx); if (e <= 0) continue;
         int g = wipe_e(e, fabsf(cy / VH - .5f) * -2 + 1); if (!g) continue;
-        pen_save(); pen_translate(cx, cy); pen_rotate(p->flip < 0 ? -(float)M_PI / 2 : (float)M_PI / 2); pen_scale(k, k); pen_translate(-44, -50);
+        pen_save(); pen_translate(cx, cy); pen_rotate(p->flip < 0 ? -(float)M_PI / 2 : (float)M_PI / 2); pen_scale(k, k); pen_translate(-MESH_TRI.w / 2, -MESH_TRI.h / 2);
         if (g == 2 || outl(cx, cy)) stroke_mesh(&MESH_TRI, 3 / k, ink); else fill_mesh(&MESH_TRI, ink);
         pen_restore();
       }
@@ -275,7 +275,7 @@ static void draw_top(void) {
       }
       if (p->hasChoice && !p->got) {
         float s = 44 + sinf(st.t * 6) * 3; int w = wipe_e(e, 1);
-        pen_depth(Z_PLAYER * .5f, .16f);
+        pen_depth(Z_MID, .16f);
         if (w) for (int c = 0; c < 2; c++) draw_pickup(p->choice[c].kind, p->x + CELL, p->choice[c].y, s, pk_col(p->choice[c].kind), !(w == 2 || outl(p->x + CELL, p->choice[c].y)));
       }
       continue;
@@ -285,7 +285,7 @@ static void draw_top(void) {
     draw_stack(p->x, top + GAP, VH, ink, e, false);
     if (p->tri && !p->got) {
       float s = 44 + sinf(st.t * 6) * 3; int w = wipe_e(e, 1);
-      pen_depth(Z_PLAYER * .5f, .16f);
+      pen_depth(Z_MID, .16f);
       if (w) draw_pickup(p->kind, p->x + CELL, top + GAP / 2, s, pk_col(p->kind), !(w == 2 || outl(p->x + CELL, top + GAP / 2)));
     }
   }
@@ -301,29 +301,39 @@ static void draw_top(void) {
   wipe_draw(&WIPE, CELL, PAD, 7, 0, 0);
 }
 
-static void bar(float x, float y, float w, float k, Col c) { stroke_rrect(x, y, w, 10, 3, 2, cINK()); fill_rrect(x + 2, y + 2, (w - 4) * clampf(k, 0, 1), 6, 2, c); }
 static void draw_bottom(void) {
-  hud_frame("FLAPPY PHILLY");
-  hud_score(st.score, BEST[G_FLAPPY]);
-  char buf[40]; const char *msg = "", *sub = "";
+  /* the score card: big score, best, three power-up slots with pixel timers, a status strip */
+  Col ink = cINK(), bg = cBG(); char b[40];
+  fill_rect(0, 0, BOT_W, BOT_H, bg);
+  fill_rect(0, 0, BOT_W, 30, ink); text_at("FLAPPY PHILLY", 10, 8, 2, bg);
+  text_at("SCORE", 18, 42, 1, ink);
+  snprintf(b, sizeof b, "%d", st.score); float u = minf(12, 158.f / text_width(b)); text_at(b, 16, 56, u, ink);
+  snprintf(b, sizeof b, "BEST %d", BEST[G_FLAPPY]); float bw = text_width(b) * 2 + 28; fill_rrect(16, 152, bw, 26, 13, ink); text_c(b, 16 + bw / 2, 165, 2, bg, NULL);
+  static const char *lab[3] = {"2X", "SLOW", "SHIELD"}; static const int kind[3] = {PK_PINK, PK_BLUE, PK_GREEN};
+  float act[3] = {st.ff / FF_TIME, st.slow / SLOW_TIME, st.shield ? 1.f : 0.f};
+  for (int i = 0; i < 3; i++) {
+    float y = 38 + i * 50; bool on = act[i] > 0; Col pc = pk_col(kind[i]);
+    if (on) fill_rrect(186, y, 126, 44, 8, ink); else stroke_rrect(187, y + 1, 124, 42, 8, 2, ink);
+    if (i == 0 && on) snprintf(b, sizeof b, "%dX", st.mult); else snprintf(b, sizeof b, "%s", lab[i]);
+    draw_pickup(kind[i], 208, y + 22, 24, pc, on); text_at(b, 228, y + 9, 2, on ? bg : ink);
+    int lit = i == 2 ? (on ? 5 : 0) : (int)ceilf(act[i] * 5);
+    for (int k = 0; k < 5; k++) { float x = 228 + k * 15;
+      if (on) fill_rrect(x, y + 28, 11, 8, 2, k < lit ? pc : rgb(0x3a3a3a)); else stroke_rrect(x + .5f, y + 28.5f, 10, 7, 2, 1, ink); }
+  }
+  const char *msg = "", *sub = "A, B, X OR TAP TO FLAP";
   if (st.mode == M_READY) msg = "TAP TO FLAP";
   else if (st.mode == M_OVER) { msg = crashMsg; sub = "TAP TO REWIND"; }
   else if (st.mode == M_REWIND || wipe_active(&WIPE)) msg = "RESETTING";
   else if (st.noteT > 0) msg = st.note;
-  else if (st.ff > 0) { snprintf(buf, sizeof buf, ">> %dX", st.mult); msg = buf; }
+  else if (st.ff > 0) { snprintf(b, sizeof b, ">> %dX POINTS", st.mult); msg = b; }
   else if (st.slow > 0) msg = "SLOW-MO";
   else if (st.shield) msg = "SHIELD ON";
-  hud_message(msg, sub);
-  /* power-up timers */
-  float x = 22, y = 176;
-  if (st.ff > 0) { pen_depth(0, 0); draw_pickup(PK_PINK, x + 10, y + 12, 22, rgb(C_PINK), true); snprintf(buf, sizeof buf, "%dX", st.mult); text_at(buf, x + 26, y + 5, 2, cINK()); bar(x, y + 28, 70, st.ff / FF_TIME, rgb(C_PINK)); x += 98; }
-  if (st.slow > 0) { draw_pickup(PK_BLUE, x + 10, y + 12, 22, rgb(C_BLUE), true); text_at("SLOW", x + 26, y + 5, 2, cINK()); bar(x, y + 28, 70, st.slow / SLOW_TIME, rgb(C_BLUE)); x += 98; }
-  if (st.shield) { draw_pickup(PK_GREEN, x + 10, y + 12, 22, rgb(C_GREEN), true); text_at("SHIELD", x + 26, y + 5, 2, cINK()); }
-  if (st.mode == M_READY) hud_hint("A, B, X, UP OR TAP: FLAP     START: PAUSE     L/R: COLOR");
-  else if (st.mode == M_PLAY) { snprintf(buf, sizeof buf, "COLUMNS %d   SPEED %s", st.cols, SETDEF[F_SPEED].opts[SET[F_SPEED]]); hud_hint(buf); }
+  else { snprintf(b, sizeof b, "COLUMN %d", st.cols); msg = b; }
+  fill_rect(0, 196, BOT_W, 44, ink);
+  text_c(msg, BOT_W / 2, 212, minf(2, 300.f / text_width(msg)), bg, NULL); text_c(sub, BOT_W / 2, 230, 1, bg, NULL);
 }
 static float shake(void) { return st.shake; }
 static bool running(void) { return st.mode == M_PLAY; }
-static void camera(float t, float *yaw, float *pitch) { (void)t; *pitch += st.grav < 0 ? .02f : 0; *yaw += 0; }
+static void camera(float t, float *yaw, float *pitch) { (void)t; (void)pitch; (void)yaw; }
 
 const GameDef GAME_FLAPPY = {"FLAPPY PHILLY", G_FLAPPY, start, update, draw_top, draw_bottom, shake, camera, running};

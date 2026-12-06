@@ -19,13 +19,28 @@ Col cBLUE(void) { return rgb(TH->blue); }
 Col cPAPER(void) { return rgb(TH->paper); }
 
 /* ---------------- brand shapes ---------------- */
-static const char *P_X = "M18.1 0.5L0.9 17.5L0.3 18.5L0.1 19.2L0.1 20.9L0.8 22.4L25.2 47.0L26.0 48.6L26.0 50.7L25.2 52.3L1.1 76.5L0.6 77.5L0.4 78.4L0.5 79.7L1.0 81.0L18.1 98.3L19.4 98.9L20.9 99.1L22.1 98.8L23.0 98.3L47.1 74.3L48.8 73.4L50.8 73.4L51.7 73.8L52.6 74.4L77.1 98.9L77.9 99.5L79.2 99.9L80.5 99.9L81.9 99.4L84.0 97.5L99.2 82.0L99.9 80.3L99.9 78.7L99.2 77.2L74.2 52.0L73.5 50.5L73.5 48.8L74.3 47.2L98.3 23.1L98.9 21.9L99.2 21.2L99.2 19.7L98.7 18.5L81.6 1.2L80.3 0.5L78.4 0.3L77.4 0.6L76.3 1.3L51.8 24.9L50.5 25.6L48.7 25.6L46.9 24.8L22.5 0.8L21.8 0.3L20.7 0.0L19.5 0.0Z";
-static const char *P_TRI = "M5.5 0.0L3.5 0.5L2.3 1.3L0.7 3.1L0.0 5.1L0.0 94.9L0.8 97.0L1.4 97.9L2.4 98.8L4.5 99.8L7.0 100.0L8.4 99.6L85.3 55.3L87.0 53.8L87.5 52.9L88.1 51.4L88.2 49.9L88.1 48.6L87.4 46.8L86.8 46.1L85.4 44.8L9.4 0.9L7.2 0.1Z";
+static const char *P_X = "M77.7 99.9L75.2 99.9L73.7 99.4L72.2 98.4L49.9 76.2L27.5 98.5L26.1 99.5L24.6 99.9L22.6 99.9L20.1 98.9L1.1 79.9L0.1 77.9L0.0 76.9L0.1 74.9L1.0 73.0L23.7 50.1L23.5 49.6L1.6 27.8L0.2 25.3L0.0 22.8L0.2 21.8L1.6 19.4L19.6 1.4L21.1 0.4L22.6 0.0L24.6 0.0L26.1 0.4L27.5 1.4L49.9 23.6L50.4 23.4L72.2 1.6L74.2 0.3L75.7 0.0L78.7 0.3L80.4 1.5L99.1 20.3L99.7 21.8L100.0 23.8L99.6 25.8L98.7 27.3L76.4 49.6L76.3 50.1L98.6 72.5L99.7 74.4L100.0 75.9L99.6 78.4L98.4 80.4L80.5 98.3L79.7 99.0Z";
+static const char *P_TRI = "M7.5 100.0L4.5 99.6L2.5 98.5L0.8 96.4L0.0 93.9L0.0 6.5L0.8 3.5L1.9 2.0L3.5 0.8L6.0 0.0L9.0 0.3L10.5 1.0L86.9 44.3L88.9 46.4L89.6 47.9L89.9 49.9L89.6 51.9L88.9 53.4L87.4 55.2L86.4 55.9L10.5 99.0Z";
 static const char *P_STAR = "M48.0 0.3L46.3 1.3L45.0 2.9L32.8 30.3L3.1 37.1L2.0 37.8L1.3 38.5L0.5 39.9L0.0 41.5L0.0 42.8L0.3 44.0L1.2 45.6L2.8 47.2L21.0 64.5L20.1 87.5L20.5 89.9L21.2 91.1L22.4 92.3L24.4 93.2L26.3 93.3L52.5 85.0L79.9 99.7L80.9 100.0L82.2 100.0L83.4 99.7L85.5 98.5L86.5 97.2L87.1 95.5L87.2 93.7L81.8 65.9L99.2 45.8L99.7 45.0L100.0 43.8L100.0 42.3L99.6 40.9L98.6 39.2L97.5 38.2L96.4 37.7L69.0 29.4L54.4 2.1L53.2 1.0L51.7 0.2L50.7 0.0L49.2 0.0Z";
-/* a chunky lightning bolt, 64 x 100 */
-static const char *P_BOLT = "M40 0L4 56L28 56L18 100L60 38L36 38L52 0Z";
+/* the lightning bolt accent (traced from Philly's icon) */
+static const char *P_BOLT = "M45.7 99.8L37.7 99.8L35.2 98.4L34.2 97.2L33.5 95.7L33.3 93.7L33.2 66.0L6.2 65.9L3.7 65.4L1.7 64.1L0.7 62.7L0.1 61.2L0.0 54.7L0.5 52.7L2.0 50.7L52.4 1.2L53.2 0.7L55.2 0.0L61.7 0.0L63.7 0.7L65.5 2.2L66.4 3.7L66.9 6.2L66.7 33.7L67.2 34.0L94.2 34.0L96.7 34.6L98.8 36.2L99.8 38.2L100.0 39.7L99.9 46.2L99.2 47.7L98.0 49.2L48.2 98.3Z";
 
-Mesh MESH_STAR, MESH_X, MESH_TRI, MESH_BOLT;
+static int earclip(const float *p, int n, uint16_t *out);
+Mesh MESH_STAR, MESH_X, MESH_TRI, MESH_BOLT, MESH_HOURGLASS, MESH_DIAMOND;
+/* a polygon with rounded corners: each corner becomes a short curve (radius r, in the polygon's own units) */
+static void mesh_rounded(Mesh *m, const float *v, int nv, float r, float w, float h) {
+  float pts[1024]; int n = 0; const int SEG = 5;
+  for (int i = 0; i < nv; i++) {
+    const float *a = v + ((i + nv - 1) % nv) * 2, *p = v + i * 2, *b = v + ((i + 1) % nv) * 2;
+    float ax = a[0] - p[0], ay = a[1] - p[1], bx = b[0] - p[0], by = b[1] - p[1], la = sqrtf(ax * ax + ay * ay), lb = sqrtf(bx * bx + by * by);
+    float d = fminf(r, fminf(la, lb) * .45f);
+    float sx = p[0] + ax / la * d, sy = p[1] + ay / la * d, ex = p[0] + bx / lb * d, ey = p[1] + by / lb * d;
+    for (int k = 0; k <= SEG; k++) { float t = (float)k / SEG, u = 1 - t;   /* quadratic curve through the corner */
+      pts[n * 2] = u * u * sx + 2 * u * t * p[0] + t * t * ex; pts[n * 2 + 1] = u * u * sy + 2 * u * t * p[1] + t * t * ey; n++; }
+  }
+  m->n = n; m->pt = malloc(sizeof(float) * n * 2); memcpy(m->pt, pts, sizeof(float) * n * 2);
+  m->tri = malloc(sizeof(uint16_t) * 3 * n); m->nt = earclip(m->pt, n, m->tri); m->w = w; m->h = h;
+}
 
 static float tri_cross(const float *a, const float *b, const float *c) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); }
 static float poly_area(const float *p, int n) { float s = 0; for (int i = 0; i < n; i++) { int j = (i + 1) % n; s += p[i * 2] * p[j * 2 + 1] - p[j * 2] * p[i * 2 + 1]; } return s * .5f; }
@@ -116,6 +131,7 @@ static Col shade(Col c, float nx, float ny) {
 }
 /* the walls of an extruded loop (world-space front points), facing outward (sign = +1) or into a hole (-1) */
 static void walls(const float *w, int n, float sign, Col c) {
+  if (FLAT_LOOK) return;          /* flat brand shapes; depth comes from layers */
   if (!is3d || P.depth <= 0) return;
   float zf = P.z, zb = P.z - P.depth, ar = poly_area(w, n) > 0 ? 1.f : -1.f;
   for (int i = 0; i < n; i++) {
@@ -296,9 +312,11 @@ void smiley(float x, float y, float d, Col face, Col ink, Col tongue) {
 }
 
 void gfx_init(void) {
-  mesh_from_path(&MESH_X, P_X, 100, 100);
-  mesh_from_path(&MESH_TRI, P_TRI, 88, 100);
+  mesh_from_path(&MESH_X, P_X, 100.0f, 99.9f);
+  mesh_from_path(&MESH_TRI, P_TRI, 89.9f, 100.0f);
   mesh_from_path(&MESH_STAR, P_STAR, 100, 100);
-  mesh_from_path(&MESH_BOLT, P_BOLT, 64, 100);
+  { const float hg[] = {6, 2, 94, 2, 60, 50, 94, 98, 6, 98, 40, 50}; mesh_rounded(&MESH_HOURGLASS, hg, 6, 14, 100, 100); }   /* slow-mo, eased keyframe */
+  { const float dm[] = {50, 0, 100, 50, 50, 100, 0, 50}; mesh_rounded(&MESH_DIAMOND, dm, 4, 12, 100, 100); }                      /* linear keyframe */
+  mesh_from_path(&MESH_BOLT, P_BOLT, 100.0f, 99.8f);
   font_init();
 }

@@ -5,11 +5,13 @@
 #include "settings.h"
 
 /* depths on the top screen (world units; 0 = the screen surface, + = toward you) */
-#define Z_BACK   (-0.10f)     /* the play grid: columns, rows, board */
-#define Z_PLAYER (0.30f)      /* the star, the moving block */
-#define Z_SPARK  (0.45f)
-#define Z_POP    (0.85f)
-#define Z_WIPE   (1.25f)
+#define Z_FAR    (-1.00f)     /* the background texture */
+#define Z_BACK   (-0.25f)     /* the play grid: columns, rows, board */
+#define Z_MID    (-0.05f)     /* power-ups, covered squares */
+#define Z_PLAYER (0.12f)      /* the star, the moving block */
+#define Z_SPARK  (0.18f)
+#define Z_POP    (0.26f)
+#define Z_WIPE   (0.34f)      /* kept shallow on purpose: the 3D should be subtle */
 #define CUBE     (0.34f)      /* a grid pixel is a cube: 34 game units deep */
 
 /* ---- grid wipe (the reset): fill the screen with pixels, reset underneath, wipe them off left to right ---- */

@@ -143,7 +143,7 @@ int main(int argc, char **argv) {
     if (f.top.n) GSPGPU_FlushDataCache(f.top.v, sizeof(Vtx) * f.top.n);
     if (f.bot.n) GSPGPU_FlushDataCache(f.bot.v, sizeof(Vtx) * f.bot.n);
 
-    float iod = f.depth * in.slider * .8f;
+    float iod = f.depth * in.slider * .5f;
     C3D_Mtx view; Mtx_Identity(&view);
     Mtx_Translate(&view, f.shx, f.shy, -CAM_D, true);
     Mtx_RotateX(&view, f.pitch, true);

@@ -148,6 +148,7 @@ static void step(float dt) {
 static void update(const Input *in, float dt) {
   if (((in->down & (K_A | K_B | K_X | K_DOWN)) || in->touchDown)) drop();
   step(dt);
+  LIVE[G_STACK] = st.score;
 }
 
 /* ---------------- drawing ---------------- */
@@ -156,7 +157,7 @@ static void draw_row(const Row *r, float y, bool moving) {
   float s = CELL - PAD, e = clampf((VH - (y + CELL)) / (CELL * 2), 0, 1);
   if (e <= 0) return;
   Col col = bcol(r->kind);
-  pen_depth(moving ? Z_BACK + .02f : Z_BACK, CUBE);
+  pen_depth(moving ? Z_PLAYER : Z_BACK, CUBE);
   for (int c = 0; c < r->w; c++) {
     float x = TX() + (r->x + c) * CELL + PAD / 2;
     bool out = rippled(lost(), st.dead, st.cx, st.cy, x + s / 2, y + s / 2);
@@ -166,7 +167,7 @@ static void draw_row(const Row *r, float y, bool moving) {
   }
 }
 static void draw_top(void) {
-  backdrop(st.t, st.cam * 2);
+  backdrop(0, st.cam * .35f);
   float cam = st.cam; Col ink = cINK();
   /* the track: two keyframe marks at the ends of the slide, like After Effects */
   float ky = rowY(st.nrows) + cam + CELL / 2;
@@ -174,8 +175,8 @@ static void draw_top(void) {
     pen_depth(Z_BACK, .12f);
     for (int s = 0; s < 2; s++) {
       float kx = TX() + (s ? TRACK * CELL + 26 : -26), q = 11;
-      if (st.blk.ease) { fill_tri3(kx - q, ky - q, kx + q, ky - q, kx, ky, ink); fill_tri3(kx, ky, kx - q, ky + q, kx + q, ky + q, ink); }
-      else { float d[8] = {kx, ky - q * 1.3f, kx + q * 1.3f, ky, kx, ky + q * 1.3f, kx - q * 1.3f, ky}; fill_poly(d, 4, ink); }
+      if (st.blk.ease) shape(&MESH_HOURGLASS, kx, ky, q * 2.3f, 0, ink, false, 0);   /* eased keyframe */
+      else shape(&MESH_DIAMOND, kx, ky, q * 2.6f, 0, ink, false, 0);                  /* linear keyframe */
     }
   }
   for (int i = 0; i < st.nrows; i++) { float y = rowY(i) + cam; if (y > -CELL && y < VH) draw_row(&st.rows[i], y, false); }
@@ -184,7 +185,7 @@ static void draw_top(void) {
     Row r = {blkCol(), st.blk.w, st.blk.kind};
     if (!ghostOff) draw_row(&r, rowY(st.nrows) + cam, true);
   }
-  pen_depth(Z_PLAYER * .5f, CUBE);
+  pen_depth(Z_MID, CUBE);
   for (int i = 0; i < st.ndeb; i++) { const Debris *d = &st.deb[i]; float s = CELL - PAD;
     pen_save(); pen_translate(d->x, d->y + cam); pen_rotate(d->ang); pixel_cube(-s / 2, -s / 2, s, 6, ink, true); pen_restore(); }
   if (st.flash > 0 && st.nrows > 1) {
@@ -223,7 +224,7 @@ static void draw_bottom(void) {
 static float shake(void) { return st.shake; }
 static bool running(void) { return st.mode == M_PLAY; }
 static void camera(float t, float *yaw, float *pitch) {
-  if (SET[K_ORBIT] == 1) { *yaw += sinf(t * .5f) * .1f; *pitch += .04f; }
-  else if (SET[K_ORBIT] == 2) { *yaw += sinf(t * .35f) * .34f; *pitch += .1f + sinf(t * .21f) * .04f; }
+  if (SET[K_ORBIT] == 1) *yaw += sinf(t * .4f) * .012f;
+  else if (SET[K_ORBIT] == 2) *yaw += sinf(t * .3f) * .025f;
 }
 const GameDef GAME_STACK = {"PHILLY STACK", G_STACK, start, update, draw_top, draw_bottom, shake, camera, running};

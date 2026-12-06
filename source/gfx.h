@@ -3,8 +3,10 @@
 #pragma once
 #include "core.h"
 
+#define FLAT_LOOK 1   /* 1: flat shapes on depth layers. 0: extruded blocks */
+
 typedef struct { int n; float *pt; int nt; uint16_t *tri; float w, h; } Mesh;   /* outline (n points) + triangles; w/h = design size */
-extern Mesh MESH_STAR, MESH_X, MESH_TRI, MESH_BOLT;
+extern Mesh MESH_STAR, MESH_X, MESH_TRI, MESH_BOLT, MESH_HOURGLASS, MESH_DIAMOND;
 
 void gfx_init(void);
 
