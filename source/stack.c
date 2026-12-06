@@ -96,7 +96,7 @@ static void drop(void) {
     st.mode = M_OVER; st.dead = 0; crashMsg = pick_line(CRASH, 12, crashMsg); sfx(SFX_CRASH); st.shake = SHAKE_MAX;
     st.cx = TX() + (bx + b.w / 2.f) * CELL; st.cy = rowY(row) + st.cam + CELL / 2;
     burst(&SP, st.cx, st.cy, CRASH_BURST, 180, 420, .7f, 16);
-    best_submit(G_STACK, st.score); return;
+    best_submit(G_STACK, st.score); hist_push(G_STACK, st.score); settings_save(); return;
   }
   if (bx < lo) shed(bx, lo - bx, row);
   if (bx + b.w > hi) shed(hi, bx + b.w - hi, row);
@@ -106,7 +106,7 @@ static void drop(void) {
     if (bon->grow && r.w < START_W) { r.w++; if (r.x + r.w > TRACK) r.x--; sfx(SFX_GROW); } }
   st.score += pts;
   if (perfect) {
-    st.combo++; sfx_n(SFX_PERFECT, st.combo > 12 ? 12 : st.combo);
+    st.combo++; sfx_n(SFX_PERFECT, st.combo > 12 ? 12 : st.combo); stat_add(STT_PERFECT, 1); stat_max(STT_COMBO, st.combo);
     burst(&SP, TX() + (r.x + r.w / 2.f) * CELL, rowY(row) + st.cam + CELL / 2, 10, 120, 220, .4f, 16);
     if (SET[K_GROW] && st.combo % GROW_EVERY == 0 && r.w < START_W) { r.w++; if (r.x + r.w > TRACK) r.x--; sfx(SFX_GROW); note("+1 PIXEL", 1.1f); }
     else { if (st.combo > 1) snprintf(buf, sizeof buf, "PERFECT X%d", st.combo); else snprintf(buf, sizeof buf, "PERFECT!"); note(buf, 1.1f); }
@@ -114,6 +114,7 @@ static void drop(void) {
   if (bon) { note(bon->note, 1.3f); sfx(SFX_BONUS); burst(&SP, TX() + (r.x + r.w / 2.f) * CELL, rowY(row) + st.cam + CELL / 2, 14, 140, 240, .5f, 16); }
   else if (st.slow > 0) st.slow--;
   if (st.nrows < MAXROWS) st.rows[st.nrows++] = r;
+  stat_add(STT_DROPS, 1); stat_max(STT_STACK_LEVEL, level());
   st.shake = 3;
   float px = TX() + (r.x + r.w / 2.f) * CELL, py = rowY(row) + st.cam - CELL * 4.5f;
   if (bon) { Col bc = bcol(b.kind); snprintf(buf, sizeof buf, "%s +%d", bon->tag, pts); Col tc = b.kind == BK_GHOST ? yel : ink; pops_add(&PO, buf, px, py, tc, &bc, 5, 0); }

@@ -320,3 +320,5 @@ void gfx_init(void) {
   mesh_from_path(&MESH_BOLT, P_BOLT, 100.0f, 99.8f);
   font_init();
 }
+
+int glyph_bits(char ch, uint8_t rows[7]) { const Glyph *g = glyph(ch); memcpy(rows, g->row, 7); return g->w; }

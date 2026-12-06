@@ -40,6 +40,7 @@ void text_at(const char *s, float x, float y, float u, Col c);
 /* centred on (x, y); bg: optional box behind (pad 2 font pixels), pass NULL for none */
 void text_c(const char *s, float x, float y, float u, Col c, const Col *bg);
 /* the brand smiley (X eyes, tongue), centred, diameter d */
+int glyph_bits(char ch, uint8_t rows[7]);   /* a font glyph's width and its 7 rows of bits */
 void smiley(float x, float y, float d, Col face, Col ink, Col tongue);
 
 /* colors from the active theme */

@@ -11,7 +11,7 @@ enum { M_READY, M_PLAY, M_OVER, M_REWIND, M_WON };
 typedef struct { bool x, open, flag, star, autoF; int n; float pop; } Cell;
 static struct {
   int mode; float t; int level, score, rows, cols, mines; Cell c[MAXC]; int cur; bool curShown;
-  char note[64]; float noteT, dead, shake, wonT, cx, cy; int hit; bool flagMode;
+  char note[64]; float noteT, dead, shake, wonT, cx, cy; int hit; bool flagMode, usedFlag;
 } st;
 static Sparks SP; static Pops PO; static Wipe WIPE = {-1, false};
 static float cell = 60, ox = 0, oy = 0;          /* top screen layout (game units) */
@@ -55,7 +55,7 @@ static void plant(int first) {
 }
 static void note(const char *s, float t) { snprintf(st.note, sizeof st.note, "%s", s); st.noteT = t; }
 static void find_star(int j) {
-  st.score += STAR_PTS; sfx(SFX_STAR);
+  st.score += STAR_PTS; sfx(SFX_STAR); stat_add(STT_STARS, 1);
   float sx, sy; center(j, &sx, &sy); burst(&SP, sx, sy, 14, 140, 240, .5f, 16);
   int target = -1; float bd = 1e9f;
   for (int k = 0; k < st.rows * st.cols; k++) if (st.c[k].x && !(st.c[k].flag && st.c[k].autoF)) { float x, y; center(k, &x, &y); float d = hypotf(x - sx, y - sy); if (d < bd) { bd = d; target = k; } }
@@ -72,7 +72,7 @@ static int open_(int i, bool chain) {
     if (c->star) stars[ns++] = j;
     if (c->n == 0 && !c->x) { int a[8], an = around(j, a); for (int k = 0; k < an && sp < MAXC * 8; k++) stack[sp++] = a[k]; }
   }
-  st.score += count;
+  st.score += count; stat_add(STT_OPENED, count);
   if (!chain) { if (count > 6) sfx(SFX_SWEEP); else sfx_n(SFX_OPEN, st.c[i].n); }
   for (int k = 0; k < ns; k++) find_star(stars[k]);
   return count;
@@ -82,10 +82,11 @@ static void lose(int i) {
   st.mode = M_OVER; st.dead = 0; st.shake = SHAKE_MAX; sfx(SFX_CRASH);
   crashMsg = pick_line(CRASH, 11, crashMsg); tip = lastTip = pick_line(TIPS, SET[W_FLAGS] ? 7 : 6, lastTip);
   st.hit = i; center(i, &st.cx, &st.cy); burst(&SP, st.cx, st.cy, CRASH_BURST, 180, 420, .7f, 18);
-  best_submit(G_SWEEP, st.score);
+  best_submit(G_SWEEP, st.score); hist_push(G_SWEEP, st.score); settings_save();
 }
 static void check_win(void) {
   for (int i = 0; i < st.rows * st.cols; i++) if (!st.c[i].x && !st.c[i].open) return;
+  stat_add(STT_BOARDS, 1); stat_max(STT_SWEEP_LEVEL, st.level); if (!st.usedFlag) stat_add(STT_NOFLAG, 1);
   st.mode = M_WON; st.wonT = 0; int bonus = CLEAR_PTS * st.level; st.score += bonus; sfx(SFX_CLEAR);
   for (int i = 0; i < st.rows * st.cols; i++) if (st.c[i].x && !st.c[i].flag) { st.c[i].flag = true; st.c[i].autoF = true; st.c[i].pop = 1; }
   char b[40]; snprintf(b, sizeof b, "CLEARED! +%d", bonus); Col ink = cINK(); pops_add(&PO, b, VW / 2, VH / 2, rgb(C_YEL), &ink, 7, 0);
@@ -114,7 +115,7 @@ static void reveal(int i) {
 static void toggle_flag(int i) {
   if (!SET[W_FLAGS] || st.mode != M_PLAY) return;
   Cell *c = &st.c[i]; if (c->open || c->autoF) return;
-  c->flag = !c->flag; c->pop = 1; sfx(SFX_FLAG);
+  c->flag = !c->flag; c->pop = 1; sfx(SFX_FLAG); st.usedFlag = true;
 }
 static void rewind_(void) { if (wipe_active(&WIPE)) return; st.mode = M_REWIND; sparks_clear(&SP); pops_clear(&PO); wipe_start(&WIPE); sfx(SFX_REWIND); }
 static void tap(int i, bool flag) {

@@ -51,8 +51,11 @@ typedef struct {
 static struct {
   int mode; float y, v, t; Pipe p[MAXP]; int np, made, score; float dead, ang, spin, ff; int mult;
   float slow; bool shield; float grace; float grav; int cols, mile; char note[64]; float noteT; int gateAt;
-  float shake, cx, cy, scroll;
+  float shake, cx, cy, scroll; int runPU, runClose;
 } st;
+/* flap effects for the non-star shapes */
+typedef struct { int kind; float y, t, g; } Fx;
+static Fx FX[8]; static int nfx = 0;
 static Sparks SP; static Pops PO; static Wipe WIPE = {-1, false};
 static const char *CRASH[] = {"WIPEOUT!", "BONK!", "OOF.", "CUT!", "THAT'S A WRAP.", "DROPPED FRAMES.", "RENDER FAILED.", "OUT OF FRAME.",
                               "BAD KEYFRAME.", "MISSED THE CUE.", "CTRL+Z?", "GG.", "SO CLOSE.", "NICE TRY.", "RE-RENDER?", "TOO MUCH EASE."};
@@ -61,7 +64,7 @@ static const char *MILES[] = {"", "WARMED UP", "ON A ROLL", "IN THE ZONE", "LOCK
 
 static void reset(void) {
   memset(&st, 0, sizeof st); st.mode = M_READY; st.y = VH * .45f; st.spin = SPIN; st.mult = 1; st.grav = 1; st.gateAt = -1;
-  sparks_clear(&SP); pops_clear(&PO);
+  sparks_clear(&SP); pops_clear(&PO); nfx = 0;
 }
 static void start(void) { reset(); WIPE.t = -1; }
 
@@ -102,7 +105,11 @@ static void flap(void) {
   if (st.mode == M_REWIND || wipe_active(&WIPE)) return;
   if (st.mode == M_OVER) { if (st.dead > .45f) rewind_(); return; }
   if (st.mode == M_READY) { st.mode = M_PLAY; PLAYED[G_FLAPPY]++; for (int i = 0; i < 4; i++) add_pipe(VW + 80 + i * SPACING); }
-  st.v = FLAP * st.grav; st.spin = SPIN + KICK; sfx(SFX_FLAP);
+  st.v = FLAP * st.grav; st.spin = SPIN + KICK; sfx(SFX_FLAP); stat_add(STT_FLAPS, 1);
+  if (SET[S_SHAPE] != 0) {                     /* each shape has its own flap */
+    if (nfx == 8) { memmove(FX, FX + 1, sizeof(Fx) * 7); nfx--; }
+    FX[nfx].kind = SET[S_SHAPE]; FX[nfx].y = st.y; FX[nfx].t = 0; FX[nfx].g = st.grav; nfx++; return;
+  }
   for (int i = 0; i < BURST_N; i++) {
     float a = (float)M_PI * (.55f + frand() * .6f), sp = 120 + frand() * 160;
     sparks_add(&SP, BIRD_X - 10, st.y + 12 * st.grav, cosf(a) * sp - 60, sinf(a) * sp * st.grav, 20 + frand() * 14, BURST_LIFE);
@@ -123,6 +130,7 @@ static void step(float dt) {
   if (st.shake > 0) st.shake = maxf(0, st.shake - dt * 40);
   if (wipe_step(&WIPE, dt)) { reset(); sfx(SFX_CUT); }
   sparks_step(&SP, dt, st.grav);
+  { int k = 0; for (int i = 0; i < nfx; i++) { FX[i].t += dt; if (FX[i].t < .3f) FX[k++] = FX[i]; } nfx = k; }
   st.spin += (SPIN - st.spin) * minf(1, dt * 2.5f);
   if (st.mode != M_OVER) st.ang += st.spin * dt;
   if (st.mode == M_READY) { st.y = VH * .45f + sinf(st.t * 4) * 10; st.scroll += SPEED * .3f * dt; return; }
@@ -140,7 +148,7 @@ static void step(float dt) {
   for (int i = 0; i < st.np; i++) {
     Pipe *p = &st.p[i]; p->x -= spd * dt;
     if (p->gate) {
-      if (!p->passed && p->x + CELL < BIRD_X) { p->passed = true; st.grav = (float)p->flip; st.v *= .25f; sfx(p->flip < 0 ? SFX_FLIP_UP : SFX_FLIP_DOWN);
+      if (!p->passed && p->x + CELL < BIRD_X) { p->passed = true; st.grav = (float)p->flip; st.v *= .25f; sfx(p->flip < 0 ? SFX_FLIP_UP : SFX_FLIP_DOWN); if (p->flip > 0) stat_add(STT_FLIPS, 1);
         note(p->flip < 0 ? "UPSIDE DOWN!" : "BACK DOWN", 1.6f); pop(st.note, ink, &blue, 5, 0); }
       continue;
     }
@@ -150,7 +158,7 @@ static void step(float dt) {
       else if (p->hasChoice) for (int c = 0; c < 2; c++) if (hypotf(BIRD_X - (p->x + CELL), st.y - p->choice[c].y) < R + 20) { grabbed = p->choice[c].kind; break; }
     }
     if (grabbed >= 0) {
-      p->got = true; p->kind = grabbed; sfx(SFX_GRAB);
+      p->got = true; p->kind = grabbed; sfx(SFX_GRAB); stat_add(STT_POWER, 1); stat_max(STT_BEST_PU_RUN, ++st.runPU);
       if (grabbed == PK_BLUE) { st.score++; st.slow = SLOW_TIME; pop("SLOW-MO", ink, &blue, 5, 0); }
       else if (grabbed == PK_GREEN) { st.score++; st.shield = true; pop("SHIELD UP", ink, &green, 5, 0); }
       else if (grabbed == PK_RED) { st.score += 5; pop("+5", yel, &red, 6, 0); }
@@ -162,7 +170,7 @@ static void step(float dt) {
       p->row += p->dir;
     }
     if (!p->passed && p->x + 2 * CELL < BIRD_X) {
-      p->passed = true; st.cols++; st.score += st.ff > 0 ? st.mult : 1; sfx(SFX_POINT);
+      p->passed = true; st.cols++; st.score += st.ff > 0 ? st.mult : 1; sfx(SFX_POINT); stat_add(STT_COLS, 1);
       if (st.ff > 0) { snprintf(buf, sizeof buf, "+%d", st.mult); pop(buf, ink, NULL, 4, 0); }
     }
     if (p->x < BIRD_X + R && p->x + 2 * CELL > BIRD_X - R) {
@@ -170,7 +178,7 @@ static void step(float dt) {
     }
     if (p->passed && !p->closeDone) {
       p->closeDone = true;
-      if (SET[F_CLOSE] && !p->flipped && p->minRoom >= 0 && p->minRoom < CLOSE_ROOM) { st.score++; pop("CLOSE! +1", yel, &ink, 4, 0); sfx(SFX_POINT); }
+      if (SET[F_CLOSE] && !p->flipped && p->minRoom >= 0 && p->minRoom < CLOSE_ROOM) { st.score++; pop("CLOSE! +1", yel, &ink, 4, 0); sfx(SFX_POINT); stat_add(STT_CLOSE, 1); stat_max(STT_BEST_CLOSE_RUN, ++st.runClose); }
     }
   }
   int mile = st.score / MILESTONE * MILESTONE;
@@ -193,7 +201,7 @@ static void step(float dt) {
     st.y = clampf(st.y, R * 1.2f, VH - R * 1.2f); st.v = 0; st.cx = BIRD_X; st.cy = st.y; st.shake = SHAKE_MAX;
     for (int i = 0; i < CRASH_BURST; i++) { float a = frand() * (float)M_PI * 2, sp = 180 + frand() * 420;
       sparks_add(&SP, st.cx, st.cy, cosf(a) * sp, sinf(a) * sp - 120, 18 + frand() * 30, .7f + frand() * .5f); }
-    best_submit(G_FLAPPY, st.score);
+    best_submit(G_FLAPPY, st.score); hist_push(G_FLAPPY, st.score); settings_save();
   }
 }
 static void update(const Input *in, float dt) {
@@ -246,12 +254,57 @@ void draw_pickup(int kind, float x, float y, float s, Col col, bool solid) {
     pen_depth(z + .02f, 0); shape(&MESH_BOLT, x, y, s * .6f, 0, mark, false, 0); pen_depth(z, d);
   }
 }
+
+/* the player: every shape tumbles, except the play triangle, which flies like Flappy Bird */
+static void draw_player(Col c, bool crashed) {
+  int sh = SET[S_SHAPE]; float s = R * 2.3f, z = Z_PLAYER; Col ink = cINK(), bg = cBG();
+  float rot = st.ang;
+  if (sh == 2) { float v = st.v * st.grav; rot = (v < 0 ? -.25f : minf(1.57f, -.25f + v / 600 * 1.82f)) * st.grav; }
+  pen_depth(z, .22f);
+  if (sh == 0) {
+    float k = s / 100;
+    pen_save(); pen_translate(BIRD_X, st.y); pen_rotate(rot); pen_scale(k, k); pen_translate(-50, -52);
+    if (crashed) { fill_mesh(&MESH_STAR, bg); pen_depth(z + .02f, .24f); stroke_mesh(&MESH_STAR, 3 / k, ink); } else fill_mesh(&MESH_STAR, c);
+    pen_restore(); return;
+  }
+  if (sh == 4) {
+    float w = s * .68f;
+    pen_save(); pen_translate(BIRD_X, st.y); pen_rotate(rot);
+    if (crashed) { fill_rrect(-w / 2, -w / 2, w, w, w * .22f, bg); pen_depth(z + .02f, .24f); stroke_rrect(-w / 2, -w / 2, w, w, w * .22f, 3, ink); }
+    else fill_rrect(-w / 2, -w / 2, w, w, w * .22f, c);
+    pen_restore(); return;
+  }
+  const Mesh *m = sh == 1 ? &MESH_X : sh == 2 ? &MESH_TRI : &MESH_BOLT; float size = s * (sh == 1 ? .8f : sh == 2 ? .85f : .95f);
+  if (crashed) { shape(m, BIRD_X, st.y, size, rot, bg, false, 0); pen_depth(z + .02f, .24f); shape(m, BIRD_X, st.y, size, rot, ink, true, 3); }
+  else shape(m, BIRD_X, st.y, size, rot, c, false, 0);
+}
+static void draw_fx(const Fx *f) {
+  Col ink = cINK(), pink = cPINK(), blue = cBLUE(); float x = BIRD_X, y = f->y, t = f->t, g = f->g;
+  pen_depth(Z_SPARK, 0);
+  static const int dirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+  switch (f->kind) {
+    case 1: case 4:                                                  /* X or pixel: little ones pop on in a plus, twice */
+      for (int ring = 0; ring < 2; ring++) { float on = ring * .07f; if (t < on || t > on + .1f) continue;
+        float d = 46 + ring * 26, sz = (f->kind == 1 ? 20 : 16) - ring * 4;
+        for (int k = 0; k < 4; k++) { float px = x + dirs[k][0] * d, py = y + dirs[k][1] * d; Col c = ring ? pink : ink;
+          if (f->kind == 1) shape(&MESH_X, px, py, sz, 0, c, false, 0); else fill_rrect(px - sz / 2, py - sz / 2, sz, sz, sz * .25f, c); } }
+      break;
+    case 2: if (t < .24f) for (int i = 0; i < 2; i++) {               /* triangle: two little triangles fire straight back */
+        float dist = 26 + t * 380 + i * 10; shape(&MESH_TRI, x - dist, y + (i ? -14 : 14), 24, (float)M_PI, i ? blue : pink, false, 0); }
+      break;
+    case 3: if (t < .06f || (t >= .08f && t < .13f)) {                /* bolt: two bolts flash under it, twice */
+        shape(&MESH_BOLT, x - 30, y + 36 * g, 26, 0, pink, false, 0); shape(&MESH_BOLT, x + 6, y + 48 * g, 20, 0, ink, false, 0); }
+      break;
+  }
+}
 static void draw_top(void) {
   backdrop(st.scroll * .35f, 0);
   Col ink = cINK();
+  int next = -1; for (int j = 0; j < st.np; j++) if (!st.p[j].gate && st.p[j].x + 2 * CELL > BIRD_X - R) { next = j; break; }
   for (int i = 0; i < st.np; i++) {
     const Pipe *p = &st.p[i]; float top = p->row * CELL;
     pen_depth(Z_BACK, CUBE);
+    if (i == next) pen_depth(Z_BACK + .09f * clampf(1 - (p->x - BIRD_X) / 500, 0, 1), CUBE);   /* the next column eases toward you */
     if (p->gate) {
       float k = .3f, stp = CELL * 1.6f, off = fmodf(st.t * 120, stp) * p->flip;
       for (float y = -stp; y < VH + stp; y += stp) {
@@ -289,13 +342,14 @@ static void draw_top(void) {
       if (w) draw_pickup(p->kind, p->x + CELL, top + GAP / 2, s, pk_col(p->kind), !(w == 2 || outl(p->x + CELL, top + GAP / 2)));
     }
   }
-  /* the tumbling star */
-  float k = R * 2.3f / 100;
-  pen_depth(Z_PLAYER, .22f);
-  pen_save(); pen_translate(BIRD_X, st.y); pen_rotate(st.ang); pen_scale(k, k); pen_translate(-50, -52);
-  if (st.mode == M_OVER) { fill_mesh(&MESH_STAR, cBG()); pen_depth(Z_PLAYER + .02f, .24f); stroke_mesh(&MESH_STAR, 3 / k, ink); }
-  else fill_mesh(&MESH_STAR, (st.shield || st.grace > 0) && !(st.grace > 0 && fmodf(st.t * 12, 2) < 1) ? rgb(C_GREEN) : ink);
-  pen_restore();
+  /* the player */
+  draw_player(st.mode == M_OVER ? ink : (st.shield || st.grace > 0) && !(st.grace > 0 && fmodf(st.t * 12, 2) < 1) ? rgb(C_GREEN) : ink, st.mode == M_OVER);
+  for (int i = 0; i < nfx; i++) draw_fx(&FX[i]);
+  /* active power-ups ride just above the player */
+  if (st.mode == M_PLAY) { int n = (st.ff > 0) + (st.slow > 0) + st.shield; float x = BIRD_X - (n - 1) * 16, y = st.y - 58 * st.grav; pen_depth(Z_POP, 0);
+    if (st.ff > 0) { draw_pickup(PK_PINK, x, y, 22, rgb(C_PINK), true); x += 32; }
+    if (st.slow > 0) { draw_pickup(PK_BLUE, x, y, 22, rgb(C_BLUE), true); x += 32; }
+    if (st.shield) draw_pickup(PK_GREEN, x, y, 22, rgb(C_GREEN), true); }
   sparks_draw(&SP);
   pops_draw(&PO);
   wipe_draw(&WIPE, CELL, PAD, 7, 0, 0);
