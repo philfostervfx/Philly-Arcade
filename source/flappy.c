@@ -95,7 +95,11 @@ static void add_pipe(float x) {
   q->dir = frand() < .5f ? -1 : 1;
   st.np++;
 }
-static void pop(const char *text, Col col, const Col *bg, float px, float dy) { pops_add(&PO, text, BIRD_X + 40, st.y - 70 * st.grav + dy, col, bg, px, 0); }
+/* callouts sit in a fixed spot well ahead of the player, on whichever half of the screen the player isn't in */
+static void pop(const char *text, Col col, const Col *bg, float px, float dy) {
+  float y = st.y > VH * .5f ? 92 : VH - 92;
+  pops_add(&PO, text, VW * .66f, y + dy, col, bg, px, 0);
+}
 static void rewind_(void) {
   st.mode = M_REWIND; sparks_clear(&SP); pops_clear(&PO);
   for (int i = 0; i < st.np; i++) st.p[i].x = roundf(st.p[i].x / CELL) * CELL;
@@ -138,7 +142,7 @@ static void step(float dt) {
   if (st.mode == M_REWIND) return;
   st.v += G_ * st.grav * dt; st.y += st.v * dt;
   if (st.noteT > 0) st.noteT -= dt;
-  pops_step(&PO, dt, SPEED);
+  pops_step(&PO, dt, 0);
   if (st.ff > 0) { st.ff = maxf(0, st.ff - dt); if (st.ff == 0) st.mult = 1; }
   if (st.slow > 0) st.slow = maxf(0, st.slow - dt);
   if (st.grace > 0) st.grace -= dt;

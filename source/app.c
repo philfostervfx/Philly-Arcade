@@ -498,11 +498,11 @@ static void awards_top(void) {
   backdrop(T * 12, 0);
   pen_depth(Z_MID, 0); fill_rrect(330, 60, 340, 340, 60, ink); fill_rrect(350, 80, 300, 300, 46, done ? bg : rgb(0x3a3a3a));
   pen_depth(Z_PLAYER, 0); shape(ach_icon(i), 500, 230, 170, i % 4 == 0 ? T * .6f : 0, done ? (i % 3 == 0 ? pink : ink) : bg, false, 0);
-  if (done) { pen_depth(Z_POP, 0); fill_rrect(560, 50, 120, 60, 18, pink); text_c("DONE", 620, 80, 5, bg, NULL); }
+  if (done) { pen_depth(Z_POP, 0); fill_rrect(560, 50, 120, 60, 18, pink); pen_depth(Z_POP + .05f, 0); text_c("DONE", 620, 80, 5, bg, NULL); }
   pen_depth(Z_MID, 0); text_c(ACH[i].name, 500, 460, minf(8, 900.f / text_width(ACH[i].name)), ink, NULL);
   text_c(ACH[i].desc, 500, 515, minf(3.5f, 940.f / text_width(ACH[i].desc)), ink, NULL);
   const char *rw = ach_reward(i); char b[64];
-  if (rw) { snprintf(b, sizeof b, "REWARD: %s", rw); float w = text_width(b) * 2.5f + 40; fill_rrect(500 - w / 2, 545, w, 36, 10, ink); text_c(b, 500, 563, 2.5f, pink, NULL); }
+  if (rw) { snprintf(b, sizeof b, "REWARD: %s", rw); float w = text_width(b) * 2.5f + 40; fill_rrect(500 - w / 2, 545, w, 36, 10, ink); pen_depth(Z_MID + .05f, 0); text_c(b, 500, 563, 2.5f, pink, NULL); }
 }
 static void awards_bottom(void) {
   Col ink = cINK(), bg = cBG(), pink = cPINK(); char b[32];
@@ -634,7 +634,7 @@ void app_frame(const Input *in0, float dt, Frame *f) {
       if (fmodf(T, 1.2f) < .9f) text_c("PAUSED", VW / 2, VH / 2, 12, cBG(), &ink); break; }
   }
   if (toastT > 0) { Col ink = cINK(), pk = cPINK(); pen_depth(Z_WIPE + .05f, 0); float y = toastT > 2.4f ? VH + 40 - (2.6f - toastT) * 500 : VH - 50;
-    fill_rect(0, y - 34, VW, 68, ink); text_c(toast, VW / 2, y, minf(5, (VW - 60) / (float)text_width(toast)), pk, NULL); }
+    fill_rect(0, y - 34, VW, 68, ink); pen_depth(Z_WIPE + .1f, 0); text_c(toast, VW / 2, y, minf(5, (VW - 60) / (float)text_width(toast)), pk, NULL); }
   pen_begin(&f->bot, false);
   switch (state) {
     case ST_MENU: menu_bottom(); break;

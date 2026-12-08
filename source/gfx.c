@@ -278,7 +278,7 @@ void text_c(const char *s, float x, float y, float u, Col c, const Col *bg) {
   float W = text_width(s) * u, H = 7 * u;
   if (bg) {
     fill_rect(x - W / 2 - 2 * u, y - H / 2 - 2 * u, W + 4 * u, H + 4 * u, *bg);
-    float z = pen_z(), d = pen_thick(); pen_depth(z + .03f, d > 0 ? d * .5f : 0);
+    float z = pen_z(), d = pen_thick(); pen_depth(z + .05f, d > 0 ? d * .5f : 0);
     text_at(s, x - W / 2, y - H / 2, u, c); pen_depth(z, d);
   } else text_at(s, x - W / 2, y - H / 2, u, c);
 }

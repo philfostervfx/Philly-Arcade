@@ -158,7 +158,7 @@ int main(int argc, char **argv) {
       C3D_RenderTarget *t = eye ? right : left;
       C3D_RenderTargetClear(t, C3D_CLEAR_ALL, ct, 0);
       C3D_FrameDrawOn(t);
-      C3D_Mtx proj; Mtx_PerspStereoTilt(&proj, fovy, C3D_AspectRatioTop, .1f, 60.f, eye ? iod : -iod, CAM_D, false);
+      C3D_Mtx proj; Mtx_PerspStereoTilt(&proj, fovy, C3D_AspectRatioTop, 5.f, 20.f, eye ? iod : -iod, CAM_D, false);   /* near/far hug the scene: the GPU's 24-bit depth needs it, or layered shapes shimmer */
       C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uLoc_projection, &proj);
       C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uLoc_modelView, &view);
       if (f.top.n >= 3) C3D_DrawArrays(GPU_TRIANGLES, 0, f.top.n - f.top.n % 3);
