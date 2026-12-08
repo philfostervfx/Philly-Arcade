@@ -84,6 +84,13 @@ void sfx_init(void) {
   BEGIN(.05f); tone(820, 820, .03f, .04f, W_SQUARE, 0); END(SFX_MOVE);
   BEGIN(.2f); tone(660, 660, .06f, .05f, W_SQUARE, 0); tone(990, 990, .08f, .05f, W_SQUARE, .06f); END(SFX_SELECT);
   BEGIN(.12f); tone(520, 300, .1f, .05f, W_SQUARE, 0); END(SFX_BACK);
+  { float f[4] = {330, 392, 494, 587}; for (int i = 0; i < 4; i++) { BEGIN(.36f); tone(f[i], f[i], .32f, .07f, W_TRI, 0); tone(f[i] * 2, f[i] * 2, .2f, .025f, W_SQUARE, 0); END(SFX_TONE); } }
+  BEGIN(.1f); tone(1400, 300, .08f, .04f, W_SQUARE, 0); END(SFX_SHOOT);
+  for (int v = 0; v < 3; v++) { BEGIN(.3f); noise(.12f + v * .08f, .22f + v * .06f, 0); tone(200 - v * 50, 40, .2f + v * .05f, .06f, W_SAW, 0); END(SFX_BOOM); }
+  BEGIN(.07f); tone(500, 500, .05f, .06f, W_SQUARE, 0); END(SFX_BOUNCE);
+  for (int n = 0; n <= 8; n++) { float f = 600 * powf(2, n / 12.f); BEGIN(.1f); tone(f, f * 1.5f, .07f, .06f, W_SQUARE, 0); END(SFX_EAT); }
+  for (int n = 0; n < 4; n++) { BEGIN(.4f); for (int i = 0; i <= n + 1; i++) tone(523 * powf(1.26f, i), 523 * powf(1.26f, i), .08f, .06f, W_SQUARE, i * .06f); END(SFX_LINE); }
+  BEGIN(.12f); tone(300, 700, .1f, .05f, W_SQUARE, 0); END(SFX_JUMP);
   build_music();
 }
 void sfx_n(int id, int n) {

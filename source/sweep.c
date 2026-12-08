@@ -222,4 +222,6 @@ static void draw_bottom(void) {
 static float shake(void) { return st.shake; }
 static bool running(void) { return st.mode == M_PLAY || st.mode == M_READY; }
 static void camera(float t, float *yaw, float *pitch) { (void)t; (void)yaw; (void)pitch; }
-const GameDef GAME_SWEEP = {"PHILLY SWEEPER", G_SWEEP, start, update, draw_top, draw_bottom, shake, camera, running};
+static int score_(void) { return st.score; }
+static bool over_(void) { return st.mode == M_OVER; }
+const GameDef GAME_SWEEP = {"PHILLY SWEEPER", G_SWEEP, start, update, draw_top, draw_bottom, shake, camera, running, score_, over_};

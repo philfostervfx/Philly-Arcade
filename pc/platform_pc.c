@@ -8,7 +8,7 @@ void plat_pcm_ready(int16_t *p, int n) { (void)p; (void)n; }
 static int plays = 0;
 void plat_play(const int16_t *p, int n, float v) { (void)p; (void)n; (void)v; plays++; }
 void plat_music(const int16_t *p, int n, float v) { (void)p; (void)n; (void)v; }
-static char saveBuf[4096] = "";
+static char saveBuf[16384] = "";
 bool plat_save(const char *t) { snprintf(saveBuf, sizeof saveBuf, "%s", t); return true; }
 char *plat_load(void) { return saveBuf[0] ? strdup(saveBuf) : NULL; }
 

@@ -3,7 +3,7 @@
 
 enum {
   /* system */
-  S_THEME, S_BG, S_SHAPE, S_TRAIL, S_WIPE, S_SOUND, S_MUSIC, S_3D, S_TILT, S_CSTICK, S_SHAKE, S_CALLOUTS,
+  S_THEME, S_BG, S_SHAPE, S_TRAIL, S_WIPE, S_SOUND, S_MUSIC, S_3D, S_TILT, S_CSTICK, S_SHAKE, S_CALLOUTS, S_SWAP, S_REDUCE,
   /* Flappy Philly */
   F_SPEED, F_POWERUPS, F_XCOLS, F_MOVERS, F_FLIP, F_CLOSE, F_RAMP,
   /* Philly Stack */
@@ -12,15 +12,23 @@ enum {
   W_BOARD, W_XS, W_STARS, W_FLAGS, W_CHORD, W_LEVELUP,
   SET_COUNT
 };
-enum { G_FLAPPY, G_STACK, G_SWEEP, GAME_COUNT };
+enum { G_FLAPPY, G_STACK, G_SWEEP, G_SNAKE, G_PONG, G_ASTRO, G_BLOCKS, G_RUNNER, G_SIMON, GAME_COUNT };
 
 typedef struct { const char *key, *label, *help; int count; const char *opts[11]; int def; } SetDef;
 extern const SetDef SETDEF[SET_COUNT];
 extern int SET[SET_COUNT];
 extern int BEST[GAME_COUNT], PLAYED[GAME_COUNT], LIVE[GAME_COUNT];   /* LIVE: the current run's score, so unlocks pop mid-run */
 
-typedef struct { const char *name; int first, last; } SetTab;   /* settings shown on one tab: SET indices first..last */
-extern const SetTab SETTABS[4];
+
+/* ---- modes: every game has three, each with its own best score ---- */
+#define MODE_COUNT 3
+typedef struct { const char *name, *desc; } ModeDef;
+extern const ModeDef MODES[GAME_COUNT][MODE_COUNT];
+extern int MODE;                          /* the mode being played */
+extern int BESTM[GAME_COUNT][MODE_COUNT];
+int best_any(int game);                   /* best score in any mode */
+void mode_set(int game, int mode);        /* picks the mode; BEST[game] then shows that mode's best */
+void erase_all(void);
 
 void settings_defaults(void);
 void settings_load(void);
@@ -39,10 +47,14 @@ int unlock_check(void);                  /* a newly earned unlock's index, or -1
 const char *unlock_need(int i, char *buf, int n);
 int unlock_total(void);
 const char *unlock_name(int i);
+int unlocks_left(int game);             /* score unlocks still to earn in this game */
+int unlock_next(int game);              /* the closest locked score unlock for this game, or -1 */
 
 /* ---- stats (kept forever, saved to the SD card) ---- */
 enum { STT_TIME, STT_FLAPS, STT_COLS, STT_POWER, STT_CLOSE, STT_FLIPS, STT_BEST_PU_RUN, STT_BEST_CLOSE_RUN,
-       STT_DROPS, STT_PERFECT, STT_COMBO, STT_STACK_LEVEL, STT_OPENED, STT_STARS, STT_BOARDS, STT_NOFLAG, STT_SWEEP_LEVEL, STAT_COUNT };
+       STT_DROPS, STT_PERFECT, STT_COMBO, STT_STACK_LEVEL, STT_OPENED, STT_STARS, STT_BOARDS, STT_NOFLAG, STT_SWEEP_LEVEL,
+       STT_SNAKE_STARS, STT_SNAKE_LEN, STT_PONG_POINTS, STT_PONG_RALLY, STT_PONG_HARD, STT_ROCKS, STT_AST_WAVE, STT_CLEAN_WAVE,
+       STT_LINES, STT_QUADS, STT_BLOCK_LEVEL, STT_JUMPS, STT_NIGHT, STT_RUN_DIST, STT_SIMON_ROUND, STT_SIMON_TAPS, STAT_COUNT };
 extern int STAT[STAT_COUNT];
 void stat_add(int s, int n);
 void stat_max(int s, int v);

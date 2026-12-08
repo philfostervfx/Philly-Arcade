@@ -120,3 +120,42 @@ void hud_message(const char *msg, const char *sub) {
   if (sub && *sub) { float u = minf(2, 300.f / text_width(sub)); text_c(sub, BOT_W / 2, 156, u, cINK(), NULL); }
 }
 void hud_hint(const char *s) { float u = minf(1, 308.f / text_width(s)); text_c(s, BOT_W / 2, 229, u, cINK(), NULL); }
+
+/* ---------------- shared by the newer games ---------------- */
+Col pk_col(int k) { return k == PK_PINK ? rgb(C_PINK) : k == PK_BLUE ? rgb(C_BLUE) : k == PK_GREEN ? rgb(C_GREEN) : rgb(C_RED); }
+Col tint(float a) { Col b = cBG(), k = cINK(); Col c = {lerpf(b.r, k.r, a), lerpf(b.g, k.g, a), lerpf(b.b, k.b, a)}; return c; }
+void score_card(const char *title, int score, int best, const char *status, const char *hint) {
+  Col ink = cINK(), bg = cBG(); char b[32];
+  fill_rect(0, 0, BOT_W, BOT_H, bg); fill_rect(0, 0, BOT_W, 30, ink); text_at(title, 10, 8, 2, bg);
+  text_at("SCORE", 18, 40, 1, ink); snprintf(b, sizeof b, "%d", score); text_at(b, 16, 54, minf(11, 290.f / text_width(b)), ink);
+  snprintf(b, sizeof b, "BEST %d", best); float w = text_width(b) * 2 + 28; fill_rrect(16, 140, w, 26, 13, ink); text_c(b, 16 + w / 2, 153, 2, bg, NULL);
+  fill_rect(0, 180, BOT_W, 60, ink);
+  if (status && *status) text_c(status, BOT_W / 2, 200, minf(3, 300.f / text_width(status)), bg, NULL);
+  if (hint && *hint) text_c(hint, BOT_W / 2, 226, minf(1, 308.f / text_width(hint)), bg, NULL);
+}
+static void round_btn(float x, float y, const char *l, Col c, Col t) { fill_circle(x, y, 8, c); text_c(l, x, y, 1, t, NULL); }
+void footer(const char *a, const char *b) {
+  Col ink = cINK(), bg = cBG(); bool sw = SET[S_SWAP];
+  fill_rect(0, 216, BOT_W, 24, ink);
+  if (b && *b) { round_btn(18, 228, sw ? "A" : "B", bg, ink); text_at(b, 30, 225, 1, bg); }
+  if (a && *a) { float ax = BOT_W - 18 - text_width(a); round_btn(ax - 12, 228, sw ? "B" : "A", cPINK(), ink); text_at(a, ax, 225, 1, bg); }
+}
+int footer_hit(const Input *in) {
+  if (!in->touchDown || in->ty < 212) return 0;
+  return in->tx < 150 ? 1 : 2;
+}
+void game_icon(int g, float x, float y, float s, Col fg) {
+  float u = s / 4;
+  switch (g) {
+  case G_FLAPPY: shape(&MESH_TRI, x, y, s * .7f, -.25f, fg, false, 0); break;
+  case G_STACK: for (int k = 0; k < 3; k++) fill_rrect(x - s * .4f + (k == 1 ? u * .4f : 0), y + s * .25f - k * u * 1.1f - u / 2, s * .8f - (k == 2 ? u : 0), u, u * .25f, fg); break;
+  case G_SWEEP: { for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) if (r * 3 + c != 4) fill_rrect(x - 1.5f * u + c * u + 1, y - 1.5f * u + r * u + 1, u - 2, u - 2, u * .25f, fg);
+    shape(&MESH_X, x, y, u * .9f, 0, fg, false, 0); } break;
+  case G_SNAKE: { static const int p[5][2] = {{-1, 1}, {0, 1}, {0, 0}, {0, -1}, {1, -1}}; for (int k = 0; k < 5; k++) fill_rrect(x + p[k][0] * u - u / 2 + 1, y + p[k][1] * u - u / 2 + 1, u - 2, u - 2, u * .25f, fg); } break;
+  case G_PONG: fill_rrect(x - s * .45f, y - s * .3f, u * .6f, s * .5f, u * .2f, fg); fill_rrect(x + s * .45f - u * .6f, y - s * .15f, u * .6f, s * .5f, u * .2f, fg); shape(&MESH_STAR, x, y, u * 1.1f, 0, fg, false, 0); break;
+  case G_ASTRO: shape(&MESH_STAR, x + u * .6f, y - u * .5f, s * .5f, .4f, fg, false, 0); shape(&MESH_TRI, x - u, y + u, u * 1.2f, -.7f, fg, false, 0); break;
+  case G_BLOCKS: { static const int p[4][2] = {{-1, 0}, {0, 0}, {1, 0}, {0, -1}}; for (int k = 0; k < 4; k++) fill_rrect(x + p[k][0] * u - u / 2 + 1, y + p[k][1] * u + 1, u - 2, u - 2, u * .25f, fg); } break;
+  case G_RUNNER: shape(&MESH_STAR, x - u * .6f, y - u * .6f, u * 1.6f, -.4f, fg, false, 0); shape(&MESH_X, x + u, y + u * .7f, u * 1.1f, 0, fg, false, 0); fill_rect(x - s * .45f, y + u * 1.4f, s * .9f, u * .35f, fg); break;
+  default: for (int k = 0; k < 4; k++) fill_rrect(x - u * 1.5f + (k % 2) * u * 1.6f, y - u * 1.5f + (k / 2) * u * 1.6f, u * 1.4f, u * 1.4f, u * .35f, fg); break;
+  }
+}

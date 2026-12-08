@@ -37,9 +37,7 @@
 #define MAX_ROW ((int)(VH / CELL - GAP / CELL - 2))
 #define BIRD_X 260.f
 
-enum { PK_PINK, PK_BLUE, PK_GREEN, PK_RED, PK_COUNT };
 static const int PK_W[PK_COUNT] = {4, 3, 2, 2};
-static Col pk_col(int k) { return k == PK_PINK ? rgb(C_PINK) : k == PK_BLUE ? rgb(C_BLUE) : k == PK_GREEN ? rgb(C_GREEN) : rgb(C_RED); }
 
 enum { M_READY, M_PLAY, M_OVER, M_REWIND };
 typedef struct { int kind; float y; } Choice;
@@ -394,4 +392,6 @@ static float shake(void) { return st.shake; }
 static bool running(void) { return st.mode == M_PLAY; }
 static void camera(float t, float *yaw, float *pitch) { (void)t; (void)pitch; (void)yaw; }
 
-const GameDef GAME_FLAPPY = {"FLAPPY PHILLY", G_FLAPPY, start, update, draw_top, draw_bottom, shake, camera, running};
+static int score_(void) { return st.score; }
+static bool over_(void) { return st.mode == M_OVER; }
+const GameDef GAME_FLAPPY = {"FLAPPY PHILLY", G_FLAPPY, start, update, draw_top, draw_bottom, shake, camera, running, score_, over_};

@@ -60,3 +60,17 @@ void hud_frame(const char *title);
 void hud_score(int score, int best);
 void hud_message(const char *msg, const char *sub);
 void hud_hint(const char *s);
+
+/* ---- power-ups, the same four in every game ---- */
+enum { PK_PINK, PK_BLUE, PK_GREEN, PK_RED, PK_COUNT };    /* 2X (two play triangles), SLOW-MO (hourglass), SHIELD (plus on green), +5 (bolt coin) */
+Col pk_col(int k);
+void draw_pickup(int kind, float x, float y, float s, Col col, bool solid);
+
+/* the score card every newer game uses on the bottom screen (Flappy's style #2) */
+void score_card(const char *title, int score, int best, const char *status, const char *hint);
+/* the black footer with round A and B buttons; footer_hit: 1 = B side tapped, 2 = A side */
+void footer(const char *a, const char *b);
+int footer_hit(const Input *in);
+/* a little picture of each game */
+void game_icon(int g, float x, float y, float s, Col fg);
+Col tint(float a);                          /* between the background (0) and ink (1) */

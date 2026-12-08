@@ -228,4 +228,6 @@ static void camera(float t, float *yaw, float *pitch) {
   if (SET[K_ORBIT] == 1) *yaw += sinf(t * .4f) * .012f;
   else if (SET[K_ORBIT] == 2) *yaw += sinf(t * .3f) * .025f;
 }
-const GameDef GAME_STACK = {"PHILLY STACK", G_STACK, start, update, draw_top, draw_bottom, shake, camera, running};
+static int score_(void) { return st.score; }
+static bool over_(void) { return st.mode == M_OVER; }
+const GameDef GAME_STACK = {"PHILLY STACK", G_STACK, start, update, draw_top, draw_bottom, shake, camera, running, score_, over_};
