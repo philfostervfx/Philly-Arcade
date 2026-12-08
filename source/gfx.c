@@ -113,8 +113,14 @@ static inline void xf(float x, float y, float *ox, float *oy) {
   if (is3d) { float k = (CAM_D - P.z) / CAM_D * .01f; *ox = (gx - VW / 2) * k; *oy = (VH / 2 - gy) * k; }
   else { *ox = gx; *oy = gy; }
 }
+/* the Game Boy theme: every color, brand colors and icons included, snaps to the four Game Boy greens by brightness */
+static Col gameboy(Col c) {
+  float l = c.r * .3f + c.g * .59f + c.b * .11f;
+  return rgb(l < .2f ? 0x0F380F : l < .5f ? 0x306230 : l < .75f ? 0x8BAC0F : 0x9BBC0F);
+}
 static inline void vtx(float x, float y, float z, Col c) {
   if (B->n >= B->cap) return;
+  if (TH == &THEMES[4]) c = gameboy(c);
   Vtx *v = &B->v[B->n++]; v->x = x; v->y = y; v->z = z; v->r = c.r; v->g = c.g; v->b = c.b; v->a = 1;
 }
 static inline void tri(float x0, float y0, float z0, float x1, float y1, float z1, float x2, float y2, float z2, Col c) {

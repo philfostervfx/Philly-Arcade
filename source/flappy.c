@@ -376,7 +376,7 @@ static void draw_bottom(void) {
     draw_pickup(kind[i], 208, y + 22, 24, pc, on); text_at(b, 228, y + 9, 2, on ? bg : ink);
     int lit = i == 2 ? (on ? 5 : 0) : (int)ceilf(act[i] * 5);
     for (int k = 0; k < 5; k++) { float x = 228 + k * 15;
-      if (on) fill_rrect(x, y + 28, 11, 8, 2, k < lit ? pc : rgb(0x3a3a3a)); else stroke_rrect(x + .5f, y + 28.5f, 10, 7, 2, 1, ink); }
+      if (on) fill_rrect(x, y + 28, 11, 8, 2, k < lit ? (TH == &THEMES[4] ? bg : pc) : rgb(0x3a3a3a));   /* Game Boy: lit pips go light so they read */ else stroke_rrect(x + .5f, y + 28.5f, 10, 7, 2, 1, ink); }
   }
   const char *msg = "", *sub = "A, B, X OR TAP TO FLAP";
   if (st.mode == M_READY) msg = "TAP TO FLAP";
