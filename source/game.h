@@ -22,5 +22,7 @@ extern const GameDef *const GAMES[GAME_COUNT];
 void backdrop(float sx, float sy);
 /* time scale from a SLOW / NORMAL / FAST setting */
 /* draws the player in the shape picked in Customize (used by Flappy's previews and Runner) */
+const char *story_status(void);            /* Flappy story progress for the mode list */
+extern int STORY_EXIT; extern bool STORY_NOQUIT;
 void player_shape(int sh, float x, float y, float s, float ang, Col c);
 static inline float speed_scale(int v) { return v == 0 ? .8f : v == 2 ? 1.2f : 1.f; }

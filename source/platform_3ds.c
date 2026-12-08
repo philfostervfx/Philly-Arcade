@@ -4,6 +4,7 @@
 #include <3ds.h>
 #include <citro3d.h>
 #include <sys/stat.h>
+#include <time.h>
 #include "app.h"
 #include "vshader_shbin.h"
 
@@ -62,6 +63,19 @@ bool plat_save(const char *text) {
   FILE *f = fopen(SAVE_PATH, "w"); if (!f) return false;
   fputs(text, f); fclose(f); return true;
 }
+const char *plat_username(void) {
+  static char name[16]; static bool done = false;
+  if (done) return name; done = true;
+  u16 buf[16] = {0};
+  if (R_SUCCEEDED(cfguInit())) { CFGU_GetConfigInfoBlk2(0x1C, 0x000A0000, (u8 *)buf); cfguExit(); }
+  int n = 0;
+  for (int i = 0; i < 10 && buf[i] && n < 12; i++) { u16 c = buf[i];
+    if (c >= 'a' && c <= 'z') c -= 32;
+    if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ') name[n++] = (char)c; }
+  while (n > 0 && name[n - 1] == ' ') n--;
+  name[n] = 0; return name;
+}
+void plat_clock(int *h, int *m) { time_t t = time(NULL); struct tm *lt = localtime(&t); *h = lt ? lt->tm_hour : 12; *m = lt ? lt->tm_min : 0; }
 char *plat_load(void) {
   FILE *f = fopen(SAVE_PATH, "r"); if (!f) return NULL;
   char *buf = malloc(8192); size_t n = fread(buf, 1, 8191, f); fclose(f); buf[n] = 0; return buf;

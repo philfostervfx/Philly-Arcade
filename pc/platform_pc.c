@@ -11,6 +11,9 @@ void plat_music(const int16_t *p, int n, float v) { (void)p; (void)n; (void)v; }
 static char saveBuf[16384] = "";
 bool plat_save(const char *t) { snprintf(saveBuf, sizeof saveBuf, "%s", t); return true; }
 char *plat_load(void) { return saveBuf[0] ? strdup(saveBuf) : NULL; }
+const char *plat_username(void) { return getenv("PCNAME") ? getenv("PCNAME") : "PHIL"; }
+#include <time.h>
+void plat_clock(int *h, int *m) { if (getenv("PCHOUR")) { *h = atoi(getenv("PCHOUR")); *m = 43; return; } time_t t = time(NULL); struct tm *lt = localtime(&t); *h = lt->tm_hour; *m = lt->tm_min; }
 
 typedef struct { int w, h; uint8_t *rgb; float *z; } Img;
 static Img img_new(int w, int h, uint32_t clr) {
@@ -76,10 +79,11 @@ int main(int argc, char **argv) {
   /* snapshot frames from argv[4...] */
   Frame f; static Vtx tv[200000], bv[100000];
   f.top.v = tv; f.top.cap = 200000; f.bot.v = bv; f.bot.cap = 100000;
+  if (getenv("PCSAVE")) { const char *e = getenv("PCSAVE"); int k = 0; for (; *e && k < 16000; e++) saveBuf[k++] = *e == ',' ? '\n' : *e; saveBuf[k] = 0; }
   app_init();
-  Ev evs[256]; int ne = 0;
+  Ev evs[4096]; int ne = 0;
   FILE *sf = fopen(script, "r");
-  if (sf) { char line[256]; while (fgets(line, sizeof line, sf) && ne < 256) { Ev e = {0}; char k[64] = ""; int n = sscanf(line, "%d %63s %d %d", &e.frame, k, &e.tx, &e.ty);
+  if (sf) { char line[256]; while (fgets(line, sizeof line, sf) && ne < 4096) { Ev e = {0}; char k[64] = ""; int n = sscanf(line, "%d %63s %d %d", &e.frame, k, &e.tx, &e.ty);
       if (n < 2) continue; for (char *c = k; *c; c++) switch (*c) { case 'A': e.keys |= K_A; break; case 'B': e.keys |= K_B; break; case 'X': e.keys |= K_X; break; case 'Y': e.keys |= K_Y; break;
         case 'L': e.keys |= K_L; break; case 'R': e.keys |= K_R; break; case 'S': e.keys |= K_START; break; case 's': e.keys |= K_SELECT; break; case 'u': e.keys |= K_UP; break;
         case 'd': e.keys |= K_DOWN; break; case 'l': e.keys |= K_LEFT; break; case 'r': e.keys |= K_RIGHT; break; case 'z': e.keys |= K_ZR; break; case 'T': e.keys |= 1u << 31; break; }

@@ -39,7 +39,7 @@ const SetDef SETDEF[SET_COUNT] = {
   [W_LEVELUP] = {"w_level", "", "", ONOFF, 1},
 };
 const ModeDef MODES[GAME_COUNT][MODE_COUNT] = {
-  [G_FLAPPY] = {{"CLASSIC", "POWER-UPS, X COLUMNS, THE FLIP"}, {"PURE", "JUST YOU AND THE COLUMNS"}, {"TURBO", "EVERYTHING, BUT FAST"}},
+  [G_FLAPPY] = {{"CLASSIC", "POWER-UPS, X COLUMNS, THE FLIP"}, {"PURE", "JUST YOU AND THE COLUMNS"}, {"TURBO", "EVERYTHING, BUT FAST"}, {"STORY", "THE AI THAT MADE THIS GAME HAS NOTES. 12 CHAPTERS"}},
   [G_STACK]  = {{"CLASSIC", "BONUS ROWS AND TRICK BLOCKS"}, {"PURE", "NO BONUSES. JUST TIMING"}, {"TURBO", "THE BLOCK FLIES"}},
   [G_SWEEP]  = {{"EASY", "SMALL BOARD, FEW X'S"}, {"NORMAL", "THE CLASSIC BOARD"}, {"HARD", "BIG BOARD, LOTS OF X'S"}},
   [G_SNAKE]  = {{"CLASSIC", "THE WALLS WILL GET YOU"}, {"NO WALLS", "GO OFF ONE SIDE, COME BACK THE OTHER"}, {"SPEED RUN", "60 SECONDS. EAT FAST"}},
@@ -50,6 +50,7 @@ const ModeDef MODES[GAME_COUNT][MODE_COUNT] = {
   [G_SIMON]  = {{"CLASSIC", "WATCH IT, THEN REPEAT IT"}, {"REVERSE", "REPEAT IT BACKWARDS"}, {"SPEED", "IT PLAYS FASTER EVERY ROUND"}},
 };
 int MODE = 0;
+int mode_count(int g) { int n = 0; while (n < MODE_COUNT && MODES[g][n].name) n++; return n; }
 int BESTM[GAME_COUNT][MODE_COUNT];
 int SET[SET_COUNT];
 int BEST[GAME_COUNT], PLAYED[GAME_COUNT], LIVE[GAME_COUNT];
@@ -57,7 +58,7 @@ static uint64_t UNLOCKED = 0; static uint32_t ACHDONE = 0;
 int STAT[STAT_COUNT];
 static int HIST[GAME_COUNT][20], HISTN[GAME_COUNT];
 static const char *STKEY[STAT_COUNT] = {"time", "flaps", "cols", "power", "close", "flips", "pu_run", "close_run", "drops", "perfect", "combo", "stack_lv", "opened", "stars", "boards", "noflag", "sweep_lv",
-  "sn_stars", "sn_len", "pg_pts", "pg_rally", "pg_hard", "rocks", "ast_wave", "clean_wave", "lines", "quads", "blk_lv", "jumps", "night", "run_dist", "simon", "simon_taps"};
+  "sn_stars", "sn_len", "pg_pts", "pg_rally", "pg_hard", "rocks", "ast_wave", "clean_wave", "lines", "quads", "blk_lv", "jumps", "night", "run_dist", "simon", "simon_taps", "story_ch", "story_done", "story_deaths", "story_flaps"};
 static const char *GKEY[GAME_COUNT] = {"flappy", "stack", "sweeper", "snake", "pong", "asteroids", "blocks", "runner", "simon"};
 
 void settings_defaults(void) { for (int i = 0; i < SET_COUNT; i++) SET[i] = SETDEF[i].def; }
@@ -111,6 +112,7 @@ int best_any(int g) { int b = 0; for (int m = 0; m < MODE_COUNT; m++) if (BESTM[
 void mode_set(int g, int m) {
   MODE = m; BEST[g] = BESTM[g][m];
   /* the older games' modes are made from their old settings */
+  if (g == G_FLAPPY && m == 3) { SET[F_SPEED] = 1; SET[F_POWERUPS] = 1; SET[F_XCOLS] = SET[F_MOVERS] = SET[F_FLIP] = SET[F_CLOSE] = SET[F_RAMP] = 0; return; }
   if (g == G_FLAPPY) { int pure = m == 1; SET[F_SPEED] = m == 2 ? 2 : 1; SET[F_POWERUPS] = SET[F_XCOLS] = SET[F_MOVERS] = SET[F_FLIP] = SET[F_CLOSE] = !pure; SET[F_RAMP] = 1; }
   if (g == G_STACK) { int pure = m == 1; SET[K_SPEED] = m == 2 ? 2 : 1; SET[K_BONUS] = SET[K_TRICKS] = SET[K_GHOSTS] = SET[K_GROW] = !pure; }
   if (g == G_SWEEP) { SET[W_BOARD] = m; SET[W_XS] = m; SET[W_STARS] = 2; SET[W_FLAGS] = SET[W_CHORD] = SET[W_LEVELUP] = 1; }

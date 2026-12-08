@@ -6,7 +6,7 @@ typedef struct { int16_t *pcm; int n; } Snd;
 static Snd S[SFX_COUNT][MAXV];
 static int nvar[SFX_COUNT];
 static float vol = .8f, mvol = .6f;
-static Snd MUS; static bool musOn = false;
+static Snd MUS, DRONE; static bool musOn = false; static int track = 0;
 
 static float *acc; static int accN;
 static void acc_begin(float secs) { accN = (int)(secs * AUDIO_RATE) + 8; acc = calloc(accN, sizeof(float)); }
@@ -91,7 +91,20 @@ void sfx_init(void) {
   for (int n = 0; n <= 8; n++) { float f = 600 * powf(2, n / 12.f); BEGIN(.1f); tone(f, f * 1.5f, .07f, .06f, W_SQUARE, 0); END(SFX_EAT); }
   for (int n = 0; n < 4; n++) { BEGIN(.4f); for (int i = 0; i <= n + 1; i++) tone(523 * powf(1.26f, i), 523 * powf(1.26f, i), .08f, .06f, W_SQUARE, i * .06f); END(SFX_LINE); }
   BEGIN(.12f); tone(300, 700, .1f, .05f, W_SQUARE, 0); END(SFX_JUMP);
+  BEGIN(.04f); tone(900, 900, .025f, .03f, W_SQUARE, 0); END(SFX_BLIP);
+  BEGIN(.08f); tone(140, 120, .06f, .05f, W_TRI, 0); END(SFX_BLIP);
   build_music();
+  /* a slow low drone: two detuned tones, a rumble that swells and fades, loops cleanly */
+  { float len = 8; acc_begin(len + .05f);
+    int n = (int)(len * AUDIO_RATE); double p1 = 0, p2 = 0, p3 = 0; float lp = 0;
+    for (int i = 0; i < n; i++) { float t = (float)i / AUDIO_RATE, sw = .5f - .5f * cosf(t / len * 2 * (float)M_PI);
+      p1 += 55.0 / AUDIO_RATE; p2 += 55.6 / AUDIO_RATE; p3 += 82.4 / AUDIO_RATE;
+      float a = (float)(fmod(p1, 1) < .5 ? fmod(p1, 1) * 4 - 1 : 3 - fmod(p1, 1) * 4), b = (float)(fmod(p2, 1) < .5 ? fmod(p2, 1) * 4 - 1 : 3 - fmod(p2, 1) * 4);
+      float c = sinf((float)(p3 * 2 * M_PI)) * .3f * sw; lp += ((frand() * 2 - 1) - lp) * .01f;
+      acc[i] = (a + b) * .09f + c * .1f + lp * .5f * sw; }
+    accN = n; int16_t *p = plat_pcm_alloc(accN);
+    if (p) { for (int i = 0; i < accN; i++) p[i] = (int16_t)(tanhf(acc[i] * 2.f) * 30000); plat_pcm_ready(p, accN); }
+    free(acc); DRONE.pcm = p; DRONE.n = accN; }
 }
 void sfx_n(int id, int n) {
   if (id < 0 || id >= SFX_COUNT || !nvar[id] || vol <= 0) return;
@@ -102,6 +115,8 @@ void sfx(int id) { sfx_n(id, id == SFX_FLAP ? irand(nvar[SFX_FLAP]) : 0); }
 void sfx_volume(float v) { vol = v; }
 void music(bool on) {
   if (on == musOn) return; musOn = on;
-  plat_music(on && MUS.pcm && mvol > 0 ? MUS.pcm : NULL, MUS.n, mvol);
+  Snd *m = track ? &DRONE : &MUS;
+  plat_music(on && m->pcm && mvol > 0 ? m->pcm : NULL, m->n, mvol);
 }
 void music_volume(float v) { mvol = v; if (musOn) { musOn = false; music(true); } }
+void music_track(int t) { if (t == track) return; track = t; if (musOn) { musOn = false; music(true); } }

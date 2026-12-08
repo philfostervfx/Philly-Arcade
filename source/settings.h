@@ -21,7 +21,7 @@ extern int BEST[GAME_COUNT], PLAYED[GAME_COUNT], LIVE[GAME_COUNT];   /* LIVE: th
 
 
 /* ---- modes: every game has three, each with its own best score ---- */
-#define MODE_COUNT 3
+#define MODE_COUNT 4                      /* a game can leave its last modes empty (name NULL) */
 typedef struct { const char *name, *desc; } ModeDef;
 extern const ModeDef MODES[GAME_COUNT][MODE_COUNT];
 extern int MODE;                          /* the mode being played */
@@ -54,7 +54,9 @@ int unlock_next(int game);              /* the closest locked score unlock for t
 enum { STT_TIME, STT_FLAPS, STT_COLS, STT_POWER, STT_CLOSE, STT_FLIPS, STT_BEST_PU_RUN, STT_BEST_CLOSE_RUN,
        STT_DROPS, STT_PERFECT, STT_COMBO, STT_STACK_LEVEL, STT_OPENED, STT_STARS, STT_BOARDS, STT_NOFLAG, STT_SWEEP_LEVEL,
        STT_SNAKE_STARS, STT_SNAKE_LEN, STT_PONG_POINTS, STT_PONG_RALLY, STT_PONG_HARD, STT_ROCKS, STT_AST_WAVE, STT_CLEAN_WAVE,
-       STT_LINES, STT_QUADS, STT_BLOCK_LEVEL, STT_JUMPS, STT_NIGHT, STT_RUN_DIST, STT_SIMON_ROUND, STT_SIMON_TAPS, STAT_COUNT };
+       STT_LINES, STT_QUADS, STT_BLOCK_LEVEL, STT_JUMPS, STT_NIGHT, STT_RUN_DIST, STT_SIMON_ROUND, STT_SIMON_TAPS,
+       STT_STORY_CH, STT_STORY_DONE, STT_STORY_DEATHS, STT_STORY_FLAPS, STAT_COUNT };
+int mode_count(int game);
 extern int STAT[STAT_COUNT];
 void stat_add(int s, int n);
 void stat_max(int s, int v);
