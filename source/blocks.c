@@ -94,7 +94,7 @@ static void update(const Input *in, float dt) {
   if (st.mode == M_CLEAR) { st.clearT -= dt; if (st.clearT <= 0) remove_lines(); return; }
   if (in->down & K_A) rotate(1);
   if (in->down & K_B) rotate(-1);
-  if ((in->down & (K_X | K_L | K_R)) && !st.held) { int h = st.hold; st.hold = st.p; st.held = true; sfx(SFX_FLAG); if (h < 0) next_piece(); else spawn_piece(h); st.held = true; return; }
+  if ((in->down & (K_X | K_Y)) && !st.held) { int h = st.hold; st.hold = st.p; st.held = true; sfx(SFX_FLAG); if (h < 0) next_piece(); else spawn_piece(h); st.held = true; return; }
   /* left/right with auto-repeat */
   int dir = (in->held & K_RIGHT) ? 1 : (in->held & K_LEFT) ? -1 : 0;
   if (in->down & K_LEFT) { try_move(-1, 0); st.das = 0; st.dasDir = -1; sfx(SFX_MOVE); }

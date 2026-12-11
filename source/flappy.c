@@ -36,6 +36,7 @@
 #define MIN_ROW 2
 #define MAX_ROW ((int)(VH / CELL - GAP / CELL - 2))
 #define BIRD_X 260.f
+#define FB_GROUND 540.f
 
 static const int PK_W[PK_COUNT] = {4, 3, 2, 2};
 
@@ -44,7 +45,8 @@ typedef struct { int kind; float y; } Choice;
 typedef struct {
   float x; int row; bool gate; int flip; bool mover, flipped, tri; int kind; bool hasChoice; Choice choice[2];
   bool got, passed, closeDone; int dir; float tick, minRoom;
-  bool label, noGap, dual, yesTop; int ask; char letter;    /* story mode */
+  bool solid; uint16_t holes;                               /* story: a column with no gap, and the cells you've shot out */
+  float flash; Col flashC;                                  /* the column lights up as you clear it */
 } Pipe;
 #define MAXP 10
 static struct {
@@ -60,14 +62,16 @@ static const char *CRASH[] = {"WIPEOUT!", "BONK!", "OOF.", "CUT!", "THAT'S A WRA
                               "BAD KEYFRAME.", "MISSED THE CUE.", "CTRL+Z?", "GG.", "SO CLOSE.", "NICE TRY.", "RE-RENDER?", "TOO MUCH EASE."};
 static const char *crashMsg = "WIPEOUT!";
 /* story mode lives in flappy_story.h, included at the end */
-static bool story(void); static void story_pipe(Pipe *q); static void story_col(Pipe *p); static bool story_god(void); static void story_crash(void); static void story_hit(void);
-static void story_start(void); static void story_update(const Input *in, float dt); static void story_top(void); static void story_bottom(void); static float ptop(const Pipe *p);
-static bool storyReverse(void);
+static bool story(void); static void story_pipe(Pipe *q); static void story_col(Pipe *p); static void story_crash(void); static void story_flap(void);
+static void story_start(void); static void story_update(const Input *in, float dt); static void story_top(void); static void story_bottom(void);
+static bool story_fb(void); static void draw_fb(void);
 static const char *MILES[] = {"", "WARMED UP", "ON A ROLL", "IN THE ZONE", "LOCKED IN", "HALFWAY", "NO BRAKES", "UNREAL", "STAR POWER", "ALMOST 100", "LEGEND"};
 
+typedef struct { char t[32]; Col fg, bg; float age; } Stamp;
+static Stamp STQ[4]; static int stqN = 0;
 static void reset(void) {
   memset(&st, 0, sizeof st); st.mode = M_READY; st.y = VH * .45f; st.spin = SPIN; st.mult = 1; st.grav = 1; st.gateAt = -1;
-  sparks_clear(&SP); pops_clear(&PO); nfx = 0;
+  sparks_clear(&SP); pops_clear(&PO); nfx = 0; stqN = 0;
 }
 static void start(void) { reset(); WIPE.t = -1; if (story()) story_start(); }
 
@@ -99,10 +103,12 @@ static void add_pipe(float x) {
   if (story()) story_pipe(q);
   st.np++;
 }
-/* callouts sit in a fixed spot well ahead of the player, on whichever half of the screen the player isn't in */
+/* callouts: the top screen stays clean. The column you clear lights up, and the words stamp onto the bottom screen's status bar. */
 static void pop(const char *text, Col col, const Col *bg, float px, float dy) {
-  float y = st.y > VH * .5f ? 92 : VH - 92;
-  pops_add(&PO, text, VW * .66f, y + dy, col, bg, px, 0);
+  (void)px; (void)dy; if (!SET[S_CALLOUTS]) return;
+  if (stqN == 4) { memmove(STQ, STQ + 1, sizeof(Stamp) * 3); stqN--; }
+  Stamp *s = &STQ[stqN++]; snprintf(s->t, sizeof s->t, "%s", text); s->fg = bg ? col : cINK(); s->bg = bg ? *bg : cPINK(); s->age = 0;
+  if (stqN == 1) s->age = 0;
 }
 static void rewind_(void) {
   st.mode = M_REWIND; sparks_clear(&SP); pops_clear(&PO);
@@ -114,6 +120,7 @@ static void flap(void) {
   if (st.mode == M_OVER) { if (st.dead > .45f) rewind_(); return; }
   if (st.mode == M_READY) { st.mode = M_PLAY; if (!story()) PLAYED[G_FLAPPY]++; for (int i = 0; i < 4; i++) add_pipe(VW + 80 + i * SPACING); }
   st.v = FLAP * st.grav; st.spin = SPIN + KICK; sfx(SFX_FLAP); stat_add(STT_FLAPS, 1);
+  if (story()) story_flap();
   if (SET[S_SHAPE] != 0) {                     /* each shape has its own flap */
     if (nfx == 8) { memmove(FX, FX + 1, sizeof(Fx) * 7); nfx--; }
     FX[nfx].kind = SET[S_SHAPE]; FX[nfx].y = st.y; FX[nfx].t = 0; FX[nfx].g = st.grav; nfx++; return;
@@ -123,12 +130,17 @@ static void flap(void) {
     sparks_add(&SP, BIRD_X - 10, st.y + 12 * st.grav, cosf(a) * sp - 60, sinf(a) * sp * st.grav, 20 + frand() * 14, BURST_LIFE);
   }
 }
+static bool cell_solid(const Pipe *p, int r) {
+  if (p->holes >> r & 1) return false; if (p->solid) return true;
+  float y0 = r * CELL, top = p->row * CELL; return y0 < top - .5f || y0 >= top + GAP - .5f;
+}
 static bool hit(const Pipe *p) {
   if (p->gate) return false;
-  float bx = BIRD_X, cx = maxf(p->x, minf(bx, p->x + 2 * CELL)), top = ptop(p);
-  if (p->noGap) return fabsf(cx - bx) < R * .82f;
-  if (p->dual) { float a = p->row * CELL, b = (p->row + 7) * CELL, g = 4 * CELL, r = R * .82f;
-    bool in1 = st.y - r > a && st.y + r < a + g, in2 = st.y - r > b && st.y + r < b + g; return fabsf(cx - bx) < r && !in1 && !in2; }
+  float bx = BIRD_X, cx = maxf(p->x, minf(bx, p->x + 2 * CELL)), top = p->row * CELL;
+  if (p->solid || p->holes) {   /* cell by cell: shot-out cells are open */
+    float r = R * .82f; if (fabsf(cx - bx) >= r) return false;
+    for (int k = 0; k < (int)(VH / CELL); k++) if (cell_solid(p, k)) { float cy = clampf(st.y, k * CELL, (k + 1) * CELL); if (hypotf(cx - bx, cy - st.y) < r) return true; }
+    return false; }
   if (p->flipped) { float xc = p->x + CELL, half = GAP / 3 / 2;
     return fabsf(bx - xc) < half + R * .7f && st.y + R * .7f > top && st.y - R * .7f < top + GAP; }
   bool inTop = st.y - R * .82f < top, inBot = st.y + R * .82f > top + GAP;
@@ -141,6 +153,8 @@ static void step(float dt) {
   if (st.shake > 0) st.shake = maxf(0, st.shake - dt * 40);
   if (wipe_step(&WIPE, dt)) { reset(); sfx(SFX_CUT); }
   sparks_step(&SP, dt, st.grav);
+  for (int i = 0; i < st.np; i++) if (st.p[i].flash > 0) st.p[i].flash -= dt;
+  if (stqN) { STQ[0].age += dt; if (STQ[0].age > (stqN > 1 ? .7f : 1.1f)) { memmove(STQ, STQ + 1, sizeof(Stamp) * (stqN - 1)); stqN--; } }
   { int k = 0; for (int i = 0; i < nfx; i++) { FX[i].t += dt; if (FX[i].t < .3f) FX[k++] = FX[i]; } nfx = k; }
   st.spin += (SPIN - st.spin) * minf(1, dt * 2.5f);
   if (st.mode != M_OVER) st.ang += st.spin * dt;
@@ -181,15 +195,15 @@ static void step(float dt) {
       p->row += p->dir;
     }
     if (!p->passed && p->x + 2 * CELL < BIRD_X) {
-      p->passed = true; st.cols++; st.score += st.ff > 0 ? st.mult : 1; sfx(SFX_POINT); if (!story()) stat_add(STT_COLS, 1); else story_col(p);
+      p->passed = true; p->flash = .3f; p->flashC = cPINK(); st.cols++; st.score += st.ff > 0 ? st.mult : 1; sfx(SFX_POINT); if (!story()) stat_add(STT_COLS, 1); else story_col(p);
       if (st.ff > 0) { snprintf(buf, sizeof buf, "+%d", st.mult); pop(buf, ink, NULL, 4, 0); }
     }
     if (p->x < BIRD_X + R && p->x + 2 * CELL > BIRD_X - R) {
-      float top = ptop(p), room = minf(st.y - R - top, top + GAP - (st.y + R)); p->minRoom = minf(p->minRoom, room);
+      float top = p->row * CELL, room = minf(st.y - R - top, top + GAP - (st.y + R)); p->minRoom = minf(p->minRoom, room);
     }
     if (p->passed && !p->closeDone) {
       p->closeDone = true;
-      if (SET[F_CLOSE] && !p->flipped && p->minRoom >= 0 && p->minRoom < CLOSE_ROOM) { st.score++; pop("CLOSE! +1", yel, &ink, 4, 0); sfx(SFX_POINT); stat_add(STT_CLOSE, 1); stat_max(STT_BEST_CLOSE_RUN, ++st.runClose); }
+      if (SET[F_CLOSE] && !p->flipped && p->minRoom >= 0 && p->minRoom < CLOSE_ROOM) { st.score++; p->flashC = rgb(C_YEL); p->flash = .5f; pop("CLOSE! +1", yel, &ink, 4, 0); sfx(SFX_POINT); stat_add(STT_CLOSE, 1); stat_max(STT_BEST_CLOSE_RUN, ++st.runClose); }
     }
   }
   int mile = st.score / MILESTONE * MILESTONE;
@@ -205,11 +219,9 @@ static void step(float dt) {
 #ifdef PC_GOD
   st.y = clampf(st.y, R, VH - R); st.grace = 1;
 #endif
-  if (story_god()) st.y = clampf(st.y, R, VH - R);
-  if (storyReverse() && (st.y > VH - R || st.y < R)) { st.y = clampf(st.y, R, VH - R); st.v = 0; }
-  bool hitCol = false; if (st.grace <= 0 && !story_god()) for (int i = 0; i < st.np; i++) if (hit(&st.p[i])) { hitCol = true; break; }
-  if (hitCol && storyReverse()) story_hit();
-  else if (hitCol && st.shield) { st.shield = false; st.grace = SHIELD_GRACE; sfx(SFX_CRASH); st.shake = 6; pop("SHIELD SAVED YOU", ink, &green, 5, 0); }
+  bool hitCol = false; if (st.grace <= 0) for (int i = 0; i < st.np; i++) if (hit(&st.p[i])) { hitCol = true; break; }
+  if (story() && story_fb() && st.y > FB_GROUND - R * .8f && st.grace <= 0) hitCol = true;   /* Flappy Bird has a floor */
+  if (hitCol && st.shield) { st.shield = false; st.grace = SHIELD_GRACE; sfx(SFX_CRASH); st.shake = 6; pop("SHIELD SAVED YOU", ink, &green, 5, 0); }
   else if (st.y > VH + R || st.y < -R * 2 || hitCol) {
     st.mode = M_OVER; st.dead = 0; pops_clear(&PO); crashMsg = pick_line(CRASH, 16, crashMsg); sfx(SFX_CRASH);
     st.y = clampf(st.y, R * 1.2f, VH - R * 1.2f); st.v = 0; st.cx = BIRD_X; st.cy = st.y; st.shake = SHAKE_MAX;
@@ -241,15 +253,16 @@ static int wipe_e(float e, float order) {         /* 0 = hidden, 1 = solid, 2 = 
   if (e <= o) return 0;
   return e < o + .3f ? 2 : 1;
 }
-static bool storyOutline = false;
+static uint16_t curHoles = 0;   /* cells shot out of the column being drawn */
 static void draw_stack(float x, float y0, float y1, Col col, float e, bool fromTop) {
   float span = maxf(CELL, y1 - y0), s = CELL - PAD;
   for (float y = y0; y + CELL <= y1 + .5f; y += CELL) for (int c = 0; c < 2; c++) {
     float cx = x + c * CELL + PAD / 2, cy = y + PAD / 2;
     if (cx < 0 || cx + s > VW) continue;
+    if (curHoles >> (int)(y / CELL + .5f) & 1) continue;
     int w = wipe_e(e, fromTop ? (y - y0) / span : (y1 - y - CELL) / span);
     if (!w) continue;
-    pixel_cube(cx, cy, s, 7, col, w == 2 || storyOutline || outl(cx + s / 2, cy + s / 2));
+    pixel_cube(cx, cy, s, 7, col, w == 2 || outl(cx + s / 2, cy + s / 2));
   }
 }
 static void tri_at(float x, float y, float s, float rot, Col c) {
@@ -314,11 +327,12 @@ static void draw_fx(const Fx *f) {
   }
 }
 static void draw_top(void) {
+  if (story() && story_fb()) { draw_fb(); story_top(); return; }
   backdrop(st.scroll * .35f, 0);
   Col ink = cINK();
   int next = -1; for (int j = 0; j < st.np; j++) if (!st.p[j].gate && st.p[j].x + 2 * CELL > BIRD_X - R) { next = j; break; }
   for (int i = 0; i < st.np; i++) {
-    const Pipe *p = &st.p[i]; float top = ptop(p);
+    const Pipe *p = &st.p[i]; float top = p->row * CELL;
     pen_depth(Z_BACK, CUBE);
     if (i == next) pen_depth(Z_BACK + .09f * clampf(1 - (p->x - BIRD_X) / 500, 0, 1), CUBE);   /* the next column eases toward you */
     if (p->gate) {
@@ -350,30 +364,16 @@ static void draw_top(void) {
       continue;
     }
     float e = edge(p->x + CELL); if (e <= 0) continue;
-    if (p->noGap) { draw_stack(p->x, 0, VH, ink, e, true); continue; }
-    if (p->dual) { float a = p->row * CELL, b = (p->row + 7) * CELL, g = 4 * CELL;
-      draw_stack(p->x, 0, a, ink, e, true); draw_stack(p->x, a + g, b, ink, e, false); draw_stack(p->x, b + g, VH, ink, e, false);
-      pen_depth(Z_MID, 0); Col pk = cPINK();
-      text_c(p->yesTop || p->ask == 6 ? "YES" : "NO", p->x + CELL, a + g / 2, 6, pk, NULL); text_c(!p->yesTop || p->ask == 6 ? "YES" : "NO", p->x + CELL, b + g / 2, 6, pk, NULL);
-      continue; }
-    if (p->letter && p->letter != ' ') { char lt[2] = {p->letter, 0}; pen_depth(Z_BACK - .04f, 0); text_c(lt, p->x + CELL, top + GAP / 2, 18, cPINK(), NULL); pen_depth(Z_BACK, CUBE); }
-    storyOutline = p->label;
-    draw_stack(p->x, 0, top, ink, e, true);
-    draw_stack(p->x, top + GAP, VH, ink, e, false);
-    storyOutline = false;
-    if (p->label) { pen_depth(Z_MID, 0); Col bg = cBG(); text_c("[COLUMN]", p->x + CELL, top - 30, 2.4f, ink, &bg); text_c("[COLUMN]", p->x + CELL, top + GAP + 30, 2.4f, ink, &bg); }
+    Col pc = p->flash > 0 && fmodf(p->flash * 14, 2) < 1.3f ? p->flashC : ink;
+    curHoles = p->holes;
+    if (p->solid) draw_stack(p->x, 0, VH, pc, e, true);
+    else { draw_stack(p->x, 0, top, pc, e, true); draw_stack(p->x, top + GAP, VH, pc, e, false); }
+    curHoles = 0;
     if (p->tri && !p->got) {
       float s = 44 + sinf(st.t * 6) * 3; int w = wipe_e(e, 1);
       pen_depth(Z_MID, .16f);
       if (w) draw_pickup(p->kind, p->x + CELL, top + GAP / 2, s, pk_col(p->kind), !(w == 2 || outl(p->x + CELL, top + GAP / 2)));
     }
-  }
-  /* after the story: the copy keeps playing, faintly, behind you */
-  if (!story() && STAT[STT_STORY_DONE] && (st.mode == M_PLAY || st.mode == M_READY)) {
-    static float gy = VH * .45f, gv = 0; float tgt = VH * .45f;
-    for (int j = 0; j < st.np; j++) if (!st.p[j].gate && st.p[j].x + 2 * CELL > BIRD_X - 150 - R) { tgt = st.p[j].flipped ? (st.p[j].row * CELL > VH / 2 ? st.p[j].row * CELL / 2 : (st.p[j].row * CELL + GAP + VH) / 2) : st.p[j].row * CELL + GAP / 2; break; }
-    gv += ((tgt - gy) * 6 - gv) * .016f * 4; gy += gv * .016f;
-    pen_depth(Z_BACK + .05f, 0); shape(&MESH_STAR, BIRD_X - 150, gy, R * 2.1f, st.t * 2.4f, tint(.35f), true, 3);
   }
   /* the player */
   draw_player(st.mode == M_OVER ? ink : (st.shield || st.grace > 0) && !(st.grace > 0 && fmodf(st.t * 12, 2) < 1) ? rgb(C_GREEN) : ink, st.mode == M_OVER);
@@ -419,7 +419,12 @@ static void draw_bottom(void) {
   else if (st.shield) msg = "SHIELD ON";
   else { snprintf(b, sizeof b, "COLUMN %d", st.cols); msg = b; }
   fill_rect(0, 196, BOT_W, 44, ink);
-  text_c(msg, BOT_W / 2, 212, minf(2, 300.f / text_width(msg)), bg, NULL); text_c(sub, BOT_W / 2, 230, 1, bg, NULL);
+  if (stqN && st.mode == M_PLAY) {   /* a callout stamps onto the bar: slams in big, settles, holds */
+    const Stamp *s = &STQ[0]; float a = s->age, k = a < .09f ? 1.35f - .35f * (a / .09f) : 1, u = minf(2.4f, 260.f / text_width(s->t));
+    float w = text_width(s->t) * u + 28, h = 7 * u + 14;
+    pen_save(); pen_translate(BOT_W / 2, 218); pen_rotate(-.05f); pen_scale(k, k);
+    fill_rrect(-w / 2 - 3, -h / 2 - 3, w + 6, h + 6, h / 2 + 3, bg); fill_rrect(-w / 2, -h / 2, w, h, h / 2, s->bg); text_c(s->t, 0, 0, u, s->fg, NULL); pen_restore();
+  } else { text_c(msg, BOT_W / 2, 212, minf(2, 300.f / text_width(msg)), bg, NULL); text_c(sub, BOT_W / 2, 230, 1, bg, NULL); }
 }
 static float shake(void) { return st.shake; }
 static bool running(void) { return st.mode == M_PLAY || story(); }
@@ -428,6 +433,4 @@ static void camera(float t, float *yaw, float *pitch) { (void)t; (void)pitch; (v
 static int score_(void) { return st.score; }
 static bool over_(void) { return !story() && st.mode == M_OVER; }
 #include "flappy_story.h"
-static float ptop(const Pipe *p) { if (!story() || !SY.goff) return p->row * CELL; return clampf(p->row + SY.goff, 0, VH / CELL - GAP / CELL) * CELL; }
-static bool storyReverse(void) { return story() && flag(FL_REVERSE); }
 const GameDef GAME_FLAPPY = {"FLAPPY PHILLY", G_FLAPPY, start, update, draw_top, draw_bottom, shake, camera, running, score_, over_};

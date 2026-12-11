@@ -11,6 +11,7 @@ void plat_music(const int16_t *p, int n, float v) { (void)p; (void)n; (void)v; }
 static char saveBuf[16384] = "";
 bool plat_save(const char *t) { snprintf(saveBuf, sizeof saveBuf, "%s", t); return true; }
 char *plat_load(void) { return saveBuf[0] ? strdup(saveBuf) : NULL; }
+int SHOT_DONE = 0;
 const char *plat_username(void) { return getenv("PCNAME") ? getenv("PCNAME") : "PHIL"; }
 #include <time.h>
 void plat_clock(int *h, int *m) { if (getenv("PCHOUR")) { *h = atoi(getenv("PCHOUR")); *m = 43; return; } time_t t = time(NULL); struct tm *lt = localtime(&t); *h = lt->tm_hour; *m = lt->tm_min; }
@@ -55,7 +56,7 @@ static void render_top(Img *m, const Frame *f, float eye) {
       nx += eye * fy / (TOP_W / (float)TOP_H) / CAM_D;     /* off-axis: zero parallax at the screen plane */
       sx[k] = (nx * .5f + .5f) * m->w; sy[k] = (.5f - ny * .5f) * m->h; sz[k] = -w;
     }
-    if (ok) raster(m, sx, sy, sz, &f->top.v[t], true);
+    if (ok) raster(m, sx, sy, sz, &f->top.v[t], false);
   }
 }
 static void render_bot(Img *m, const Frame *f) {
@@ -80,6 +81,9 @@ int main(int argc, char **argv) {
   Frame f; static Vtx tv[200000], bv[100000];
   f.top.v = tv; f.top.cap = 200000; f.bot.v = bv; f.bot.cap = 100000;
   if (getenv("PCSAVE")) { const char *e = getenv("PCSAVE"); int k = 0; for (; *e && k < 16000; e++) saveBuf[k++] = *e == ',' ? '\n' : *e; saveBuf[k] = 0; }
+#ifdef PC_AUTOPILOT
+  { extern char TEST_PICKS[64]; if (getenv("PCPICK")) snprintf(TEST_PICKS, 64, "%s", getenv("PCPICK")); }
+#endif
   app_init();
   Ev evs[4096]; int ne = 0;
   FILE *sf = fopen(script, "r");

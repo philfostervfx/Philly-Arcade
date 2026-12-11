@@ -15,8 +15,10 @@ static const char *SHORT[GAME_COUNT] = {"FLAPPY", "STACK", "SWEEPER", "SNAKE", "
 
 enum { ST_MENU, ST_GAME, ST_PAUSE, ST_SETTINGS, ST_CREDITS, ST_UNLOCKS, ST_TITLE, ST_AWARDS, ST_STATS, ST_MODES, ST_RESULTS };
 static int state = ST_TITLE, lastGame = 0, gameId = 0, pauseSel = 0, menuBtn = 0, modeSel = 0, lastMode[GAME_COUNT];
-static float T = 0, carX = 0, stateT = 0, overT = 0;
+static float T = 0, carX = 0, stateT = 0, overT = 0, colorT = 0;
 static bool dirty = false;
+static int setPage = 0, setRow = 0;
+static int shotMsg = 0; static float shotT = 0;
 static float baseRoll, basePitch, tiltYaw, tiltPitch, stickYaw, stickPitch; static bool tiltInit = false;
 /* the screen wipe used when a game starts or ends */
 static Wipe SW = {-1, false}; static int swTo = -1;
@@ -95,11 +97,15 @@ static void menu_update(const Input *in, Frame *f) {
   if (menuBtn == 0) { if (in->down & K_LEFT) lastGame = lastGame > 0 ? lastGame - 1 : lastGame; if (in->down & K_RIGHT) lastGame = lastGame < GAME_COUNT - 1 ? lastGame + 1 : lastGame; }
   else { if (in->down & K_LEFT) menuBtn = menuBtn > 1 ? menuBtn - 1 : 1; if (in->down & K_RIGHT) menuBtn = menuBtn < 4 ? menuBtn + 1 : 4; }
   if (in->down & K_DOWN) menuBtn = menuBtn == 0 ? 1 : menuBtn; if (in->down & K_UP) menuBtn = 0;
+  if (in->down & K_X) { int g; do g = irand(GAME_COUNT); while (g == lastGame); lastGame = g; }
+  { static int sx = -1; if (in->touchDown) sx = in->tx; if (!in->touching) sx = -1;
+    if (sx >= 0 && in->touching && abs(in->tx - sx) > 50) { int d = in->tx < sx ? 1 : -1; lastGame = (int)clampf(lastGame + d, 0, GAME_COUNT - 1); sx = in->tx; } }
   if (hit(in, 0, 0, 44, 30)) lastGame = lastGame > 0 ? lastGame - 1 : lastGame;
   if (hit(in, BOT_W - 44, 0, 44, 30)) lastGame = lastGame < GAME_COUNT - 1 ? lastGame + 1 : lastGame;
   if (lastGame != pg || menuBtn != pb) sfx(SFX_MOVE);
   int act = -1;
   if (in->down & (K_A | K_START)) act = menuBtn;
+  if (in->down & K_Y) act = 1;
   if (hit(in, 14, 112, 292, 54)) act = 0;
   for (int i = 0; i < 4; i++) if (hit(in, 6 + i * 78, 172, 74, 36)) act = 1 + i;
   if (in->down & K_SELECT) f->quit = true;
@@ -109,7 +115,7 @@ static void menu_update(const Input *in, Frame *f) {
   else if (act == 1) { unlockSel = 0; go(ST_UNLOCKS); sfx(SFX_SELECT); }
   else if (act == 2) { awardSel = 0; awardScroll = 0; go(ST_AWARDS); sfx(SFX_SELECT); }
   else if (act == 3) { statTab = lastGame + 1; go(ST_STATS); sfx(SFX_SELECT); }
-  else { go(ST_SETTINGS); sfx(SFX_SELECT); }
+  else { setPage = 0; setRow = 0; go(ST_SETTINGS); sfx(SFX_SELECT); }
 }
 static void menu_top(void) {
   Col ink = cINK(), bg = cBG(), pink = cPINK();
@@ -133,8 +139,7 @@ static void menu_bottom(void) {
   Col ink = cINK(), bg = cBG(), pink = cPINK(); char b[40]; int g = lastGame;
   bot_head("", NULL); text_c(GAMES[g]->title, BOT_W / 2, 15, 2, bg, NULL);
   if (g > 0) shape(&MESH_TRI, 16, 15, 14, (float)M_PI, bg, false, 0); if (g < GAME_COUNT - 1) shape(&MESH_TRI, BOT_W - 16, 15, 14, 0, bg, false, 0);
-  if (g == G_FLAPPY && STAT[STT_STORY_DONE]) { text_at("FLAP THROUGH THE GAPS.", 14, 40, 2, ink); text_at("IT'S STILL PLAYING.", 14, 58, 2, ink); }
-  else { text_at(DESC[g][0], 14, 40, 2, ink); text_at(DESC[g][1], 14, 58, 2, ink); }
+  text_at(DESC[g][0], 14, 40, 2, ink); text_at(DESC[g][1], 14, 58, 2, ink);
   int left = unlocks_left(g); if (left) snprintf(b, sizeof b, "%d UNLOCK%s LEFT", left, left > 1 ? "S" : ""); else snprintf(b, sizeof b, "BEST %d", best_any(g));
   fill_rrect(14, 80, 142, 24, 12, ink); text_c(b, 85, 92, 1, bg, NULL);
   snprintf(b, sizeof b, "PLAYED %d", PLAYED[g]); fill_rrect(164, 80, 142, 24, 12, ink); text_c(b, 235, 92, 1, bg, NULL);
@@ -143,7 +148,7 @@ static void menu_bottom(void) {
   for (int i = 0; i < 4; i++) { float x = 6 + i * 78; bool s = menuBtn == 1 + i;
     if (s) fill_rrect(x, 172, 74, 36, 10, pink); else stroke_rrect(x + 1, 173, 72, 34, 10, 2, ink);
     text_c(MENU_BTN[i], x + 37, 190, minf(1, 66.f / text_width(MENU_BTN[i])), ink, NULL); }
-  footer("SELECT", NULL); text_at("L/R: PICK A GAME", 10, 225, 1, bg);
+  footer("SELECT", NULL); text_at("L/R: GAME   X: RANDOM   Y: CUSTOMIZE", 10, 225, 1, bg);
 }
 
 /* ---------------- modes ---------------- */
@@ -159,7 +164,8 @@ static void modes_update(const Input *in) {
   if ((in->down & K_B) || footer_hit(in) == 1) { mode_set(lastGame, lastMode[lastGame]); go(ST_MENU); menuBtn = 0; sfx(SFX_BACK); return; }
   if (play) { sfx(SFX_SELECT); go_wipe(ST_GAME); }
 }
-static void modes_top(void) { GAMES[lastGame]->draw_top(); top_bar(GAMES[lastGame]->title, NULL); pill("PICK A MODE", 530, 5, cINK(), cBG()); }
+static void modes_top(void) { GAMES[lastGame]->draw_top(); top_bar(GAMES[lastGame]->title, NULL);
+  Col ink = cINK(), bg = cBG(); pen_depth(Z_WIPE - .04f, 0); fill_rect(-200, VH - 110, VW + 400, 400, ink); text_c("PICK A MODE", VW / 2, VH - 55, 5, bg, NULL); }
 static void modes_bottom(void) {
   char b[24], h[16]; snprintf(h, sizeof h, "BEST %d", BESTM[lastGame][modeSel]);
   bot_head(SHORT[lastGame], h);
@@ -167,7 +173,7 @@ static void modes_bottom(void) {
   for (int i = 0; i < nm; i++) { int v = BESTM[lastGame][i]; bool story = lastGame == G_FLAPPY && i == 3;
     if (story) snprintf(b, sizeof b, "%s", story_status()); else if (v) snprintf(b, sizeof b, "%d", v); else snprintf(b, sizeof b, "--");
     row(38 + i * rs, rh, MODES[lastGame][i].name, b, i == modeSel); }
-  const char *d = lastGame == G_FLAPPY && modeSel == 3 && STAT[STT_STORY_DONE] ? "IT'S STILL PLAYING." : MODES[lastGame][modeSel].desc;
+  const char *d = MODES[lastGame][modeSel].desc;
   text_c(d, BOT_W / 2, nm > 3 ? 208 : 200, minf(1, 300.f / text_width(d)), cINK(), NULL);
   footer("PLAY", "BACK");
 }
@@ -227,54 +233,68 @@ static void results_bottom(void) {
 }
 
 /* ---------------- settings ---------------- */
-enum { SR_MUSIC, SR_SOUND, SR_TILT, SR_SWAP, SR_SHAKE, SR_REDUCE, SR_CREDITS, SR_ERASE, SR_COUNT };
-static const int SR_SET[SR_COUNT] = {S_MUSIC, S_SOUND, S_TILT, S_SWAP, S_SHAKE, S_REDUCE, -1, -1};
-static int setRow = 0; static float eraseT = 0; static int creditSel = 0;
+/* two pages: the main list, and TILT (opened from the main list). A row is a setting, or an action. */
+enum { SA_TILT = -2, SA_CREDITS = -3, SA_ERASE = -4 };
+static const int PAGE_MAIN[] = {S_MUSIC, S_SOUND, SA_TILT, S_SWAP, S_SHAKE, S_REDUCE, SA_CREDITS, SA_ERASE};
+static const int PAGE_TILT[] = {S_TILT, S_TILTSTR, S_TILTSM, S_TILTINVX, S_TILTINVY, S_CSTICK};
+static int mainRow = 0; static float eraseT = 0; static int creditSel = 0;
+static const int *page_rows(int *n) { if (setPage) { *n = 6; return PAGE_TILT; } *n = 8; return PAGE_MAIN; }
+static const char *row_label(int r) { return r == SA_TILT ? "TILT" : r == SA_CREDITS ? "CREDITS" : r == SA_ERASE ? "ERASE ALL DATA" : SETDEF[r].label; }
+static bool is_slider(int s) { return s >= 0 && (SETDEF[s].count == 11 || SETDEF[s].count == 10); }
 static void change(int s, int dir) {
   int c = SETDEF[s].count; SET[s] = c == 2 ? !SET[s] : clampf(SET[s] + dir, 0, c - 1); settings_apply(); dirty = true;
   if (s == S_MUSIC) { music(false); music(SET[S_MUSIC] > 0); }
   sfx(SFX_MOVE);
 }
 static void settings_update(const Input *in) {
-  int pr = setRow;
+  int n; const int *rows = page_rows(&n); int pr = setRow;
   if (eraseT > 0) eraseT -= .016f;
-  if (in->down & K_DOWN) setRow = (setRow + 1) % SR_COUNT;
-  if (in->down & K_UP) setRow = (setRow + SR_COUNT - 1) % SR_COUNT;
+  if (in->down & K_DOWN) setRow = (setRow + 1) % n;
+  if (in->down & K_UP) setRow = (setRow + n - 1) % n;
   if (setRow != pr) { sfx(SFX_MOVE); eraseT = 0; }
-  int s = SR_SET[setRow]; bool act = in->down & K_A;
+  int s = rows[setRow]; bool act = in->down & K_A;
   if (s >= 0 && (in->down & K_RIGHT)) change(s, 1);
   if (s >= 0 && (in->down & K_LEFT)) change(s, -1);
-  for (int r = 0; r < SR_COUNT; r++) if (hit(in, 8, 34 + r * 22, 304, 21)) { if (setRow == r || SR_SET[r] >= 0) act = true; setRow = r; s = SR_SET[r]; }
+  float rh = setPage ? 28 : 22;
+  for (int r = 0; r < n; r++) if (hit(in, 8, 34 + r * rh, 304, rh - 1)) {
+    if (is_slider(rows[r])) { setRow = r; SET[rows[r]] = (int)clampf((in->tx - 200) / 100.f * SETDEF[rows[r]].count, 0, SETDEF[rows[r]].count - 1); change(rows[r], 0); return; }
+    if (setRow == r || rows[r] >= 0) act = true; setRow = r; s = rows[r]; }
   if (footer_hit(in) == 2) act = true;
-  if ((in->down & (K_B | K_START)) || footer_hit(in) == 1) { settings_save(); go(ST_MENU); sfx(SFX_BACK); return; }
+  if ((in->down & (K_B | K_START)) || footer_hit(in) == 1) {
+    if (setPage) { setPage = 0; setRow = mainRow; sfx(SFX_BACK); return; }
+    settings_save(); go(ST_MENU); sfx(SFX_BACK); return; }
   if (!act) return;
-  if (s >= 0) { int c = SETDEF[s].count; if (c == 2) change(s, 1); else { if (in->touchDown && in->tx < 200) change(s, -1); else change(s, SET[s] == c - 1 ? -(c - 1) : 1); } }
-  else if (setRow == SR_CREDITS) { creditSel = 0; go(ST_CREDITS); sfx(SFX_SELECT); }
+  if (s >= 0) { int c = SETDEF[s].count; if (c == 2) change(s, 1); else change(s, SET[s] == c - 1 ? -(c - 1) : 1); }
+  else if (s == SA_TILT) { mainRow = setRow; setPage = 1; setRow = 0; sfx(SFX_SELECT); }
+  else if (s == SA_CREDITS) { creditSel = 0; go(ST_CREDITS); sfx(SFX_SELECT); }
   else { if (eraseT <= 0) { eraseT = 3; sfx(SFX_CLICK); } else { erase_all(); eraseT = 0; sfx(SFX_CLEAR); } }
 }
 static void settings_top(void) {
-  Col ink = cINK(), bg = cBG(), pk = cPINK(); int s = SR_SET[setRow];
-  backdrop(T * 12, 0); top_bar("SETTINGS", NULL);
+  Col ink = cINK(), bg = cBG(), pk = cPINK(); int n; const int *rows = page_rows(&n); int s = rows[setRow];
+  backdrop(T * 12, 0); top_bar(setPage ? "SETTINGS  /  TILT" : "SETTINGS", NULL);
   pen_depth(Z_MID, 0); fill_rrect(150, 130, 700, 340, 44, ink);
-  pen_depth(Z_MID + .03f, 0);
-  const char *label = s >= 0 ? SETDEF[s].label : setRow == SR_CREDITS ? "CREDITS" : "ERASE ALL DATA";
+  pen_depth(Z_MID + .06f, 0);
+  const char *label = row_label(s);
   text_c(label, VW / 2, 200, minf(7, 600.f / text_width(label)), bg, NULL);
-  if (s >= 0 && SETDEF[s].count > 2) { for (int i = 0; i < 10; i++) fill_rrect(258 + i * 50, 270, 40, 80, 10, i < SET[s] ? pk : tint(.6f)); }
-  else if (s >= 0) { bool on = SET[s]; fill_rrect(420, 270, 160, 80, 40, on ? pk : tint(.6f)); fill_circle(on ? 540 : 460, 310, 30, bg); text_c(on ? "ON" : "OFF", VW / 2, 385, 4, bg, NULL); }
-  else if (setRow == SR_CREDITS) { text_c("THE GAMES THAT INSPIRED THESE", VW / 2, 300, 3, bg, NULL); shape(&MESH_STAR, VW / 2, 360, 50, T, pk, false, 0); }
+  if (is_slider(s)) { int c = SETDEF[s].count, lit = c == 11 ? SET[s] : SET[s] + 1; for (int i = 0; i < 10; i++) fill_rrect(258 + i * 50, 270, 40, 80, 10, i < lit ? pk : tint(.6f)); }
+  else if (s >= 0 && SETDEF[s].count == 2) { bool on = SET[s]; fill_rrect(420, 270, 160, 80, 40, on ? pk : tint(.6f)); fill_circle(on ? 540 : 460, 310, 30, bg); text_c(on ? "ON" : "OFF", VW / 2, 385, 4, bg, NULL); }
+  else if (s >= 0) { const char *v = SETDEF[s].opts[SET[s]]; float w = text_width(v) * 6 + 80; fill_rrect(VW / 2 - w / 2, 270, w, 80, 40, pk); text_c(v, VW / 2, 310, 6, ink, NULL); }
+  else if (s == SA_TILT) { text_c("HOLD ZR AND TILT TO LOOK AROUND", VW / 2, 300, 3, bg, NULL); shape(&MESH_TRI, VW / 2, 360, 50, T, pk, false, 0); }
+  else if (s == SA_CREDITS) { text_c("THE GAMES THAT INSPIRED THESE", VW / 2, 300, 3, bg, NULL); shape(&MESH_STAR, VW / 2, 360, 50, T, pk, false, 0); }
   else { Col red = rgb(C_RED); if (eraseT > 0) text_c("PRESS A AGAIN TO ERASE", VW / 2, 300, 4, rgb(C_YEL), &red); else text_c("SCORES, UNLOCKS, AWARDS, STATS", VW / 2, 300, 3, bg, NULL); }
-  const char *help = s >= 0 ? SETDEF[s].help : setRow == SR_CREDITS ? "A: OPEN" : "THIS CAN'T BE UNDONE";
-  pen_depth(Z_MID + .03f, 0); text_c(help, VW / 2, 430, minf(3, 640.f / text_width(help)), bg, NULL);
+  const char *help = s >= 0 ? SETDEF[s].help : s == SA_TILT ? "A: OPEN" : s == SA_CREDITS ? "A: OPEN" : "THIS CAN'T BE UNDONE";
+  text_c(help, VW / 2, 430, minf(3, 640.f / text_width(help)), bg, NULL);
 }
 static void settings_bottom(void) {
-  Col ink = cINK(), pk = cPINK(); bot_head("SETTINGS", NULL);
-  static const char *LB[SR_COUNT] = {"MUSIC", "SOUND FX", "TILT LOOK", "SWAP A/B", "SCREEN SHAKE", "REDUCE MOTION", "CREDITS", "ERASE ALL DATA"};
-  for (int r = 0; r < SR_COUNT; r++) { float y = 34 + r * 22; bool sel = r == setRow; int s = SR_SET[r];
-    if (sel) fill_rrect(6, y, 308, 21, 8, pk); text_at(LB[r], 16, y + 4, 2, r == SR_ERASE && !sel ? rgb(C_RED) : ink);
-    if (s >= 0 && SETDEF[s].count > 2) for (int k = 0; k < 10; k++) fill_rect(210 + k * 9, y + 4, 6, 13, k < SET[s] ? ink : tint(.3f));
-    else if (s >= 0) { bool on = SET[s]; fill_rrect(258, y + 2, 40, 17, 8, on ? ink : tint(.3f)); fill_circle(on ? 289 : 267, y + 10, 6, on ? pk : cBG()); }
-    else shape(&MESH_TRI, 296, y + 10, 12, 0, ink, false, 0); }
-  footer(SR_SET[setRow] >= 0 ? "CHANGE" : "OPEN", "BACK");
+  Col ink = cINK(), pk = cPINK(); int n; const int *rows = page_rows(&n); float rh = setPage ? 28 : 22;
+  bot_head(setPage ? "TILT" : "SETTINGS", NULL);
+  for (int r = 0; r < n; r++) { float y = 34 + r * rh; bool sel = r == setRow; int s = rows[r];
+    if (sel) fill_rrect(6, y, 308, rh - 1, 8, pk); text_at(row_label(s), 16, y + rh / 2 - 7, 2, s == SA_ERASE && !sel ? rgb(C_RED) : ink);
+    if (is_slider(s)) { int c = SETDEF[s].count, lit = c == 11 ? SET[s] : SET[s] + 1; for (int k = 0; k < 10; k++) fill_rect(210 + k * 9, y + rh / 2 - 6, 6, 13, k < lit ? ink : tint(.3f)); }
+    else if (s >= 0 && SETDEF[s].count == 2) { bool on = SET[s]; fill_rrect(258, y + rh / 2 - 8, 40, 17, 8, on ? ink : tint(.3f)); fill_circle(on ? 289 : 267, y + rh / 2, 6, on ? pk : cBG()); }
+    else if (s >= 0) { const char *v = SETDEF[s].opts[SET[s]]; text_at(v, 300 - text_width(v) * 2, y + rh / 2 - 7, 2, ink); }
+    else shape(&MESH_TRI, 296, y + rh / 2, 12, 0, ink, false, 0); }
+  footer(rows[setRow] >= 0 ? "CHANGE" : "OPEN", "BACK");
 }
 
 /* ---------------- credits ---------------- */
@@ -470,8 +490,7 @@ static void title_top(void) {
   if (t > 1.0f) { float k = t < 1.15f ? 1.15f : t < 1.3f ? 1.15f - (t - 1.15f) : 1; pen_depth(Z_POP, 0); smiley(875, 150, 150 * k, rgb(C_YEL), rgb(C_INK), rgb(C_PINK)); }
   if (t > 1.3f) {
     pen_depth(Z_MID, 0); shape(&MESH_STAR, 110, 470, 64, .4f + T * .5f, pink, false, 0); shape(&MESH_TRI, 880, 330, 50, 0, cBLUE(), false, 0); shape(&MESH_X, 890, 470, 42, 0, ink, false, 0);
-    if (fmodf(t - 1.3f, 1.1f) < .8f) { pen_depth(Z_POP, 0); bool wb = STAT[STT_STORY_DONE] && ((int)((t - 1.3f) / 1.1f)) % 5 == 4;
-      char w[40]; snprintf(w, sizeof w, "WELCOME BACK %s", *plat_username() ? plat_username() : ""); text_c(wb ? w : "PRESS START", 500, 505, wb ? minf(6, 900.f / text_width(w)) : 6, bg, &ink); }
+    if (fmodf(t - 1.3f, 1.1f) < .8f) { pen_depth(Z_POP, 0); text_c("PRESS START", 500, 505, 6, bg, &ink); }
     pen_depth(Z_MID, 0); text_c("2026 PHILLY FOSTER", 500, 570, 2.4f, ink, NULL);
   }
 }
@@ -584,15 +603,18 @@ static void stats_bottom(void) {
 /* ---------------- camera ---------------- */
 static void camera(const Input *in, float dt, Frame *f) {
   float ty = 0, tp = 0;
-  if (SET[S_TILT] && !SET[S_REDUCE] && in->hasAccel) {
+  /* tilt look: hold ZR (or always on) and tilt the system. Pressing ZR takes where you're holding it as the middle. */
+  bool on = !SET[S_REDUCE] && in->hasAccel && (SET[S_TILT] == 2 || (SET[S_TILT] == 1 && (in->held & K_ZR)));
+  if (on) {
     float roll = in->ax, pit = atan2f(in->ay, in->az);
-    if (!tiltInit) { baseRoll = roll; basePitch = pit; tiltInit = true; }
-    float follow = minf(1, dt * .5f); baseRoll += (roll - baseRoll) * follow; basePitch += (pit - basePitch) * follow;   /* slowly re-centres */
+    if (!tiltInit || (in->down & K_ZR)) { baseRoll = roll; basePitch = pit; tiltInit = true; }
+    if (SET[S_TILT] == 2) { float follow = minf(1, dt * .5f); baseRoll += (roll - baseRoll) * follow; basePitch += (pit - basePitch) * follow; }
     float dp = pit - basePitch; if (dp > (float)M_PI) dp -= 2 * (float)M_PI; if (dp < -(float)M_PI) dp += 2 * (float)M_PI;
-    float sg = SET[S_TILT] == 2 ? -1.f : 1.f;
-    ty = clampf((roll - baseRoll) * .12f, -.035f, .035f) * sg; tp = clampf(dp * .08f, -.025f, .025f) * sg;   /* about 2 degrees max */
-  }
-  tiltYaw += (ty - tiltYaw) * minf(1, dt * 3); tiltPitch += (tp - tiltPitch) * minf(1, dt * 3);
+    float str = (SET[S_TILTSTR] + 1) / 5.f, max = SET[S_TILT] == 1 ? .14f : .05f;   /* holding ZR lets it swing further */
+    ty = clampf((roll - baseRoll) * .35f * str, -max, max) * (SET[S_TILTINVX] ? -1 : 1); tp = clampf(dp * .25f * str, -max * .7f, max * .7f) * (SET[S_TILTINVY] ? -1 : 1);
+  } else if (!(in->held & K_ZR)) tiltInit = SET[S_TILT] == 2 && tiltInit;
+  float rate = lerpf(14, 1.5f, SET[S_TILTSM] / 9.f);
+  tiltYaw += (ty - tiltYaw) * minf(1, dt * rate); tiltPitch += (tp - tiltPitch) * minf(1, dt * rate);
   bool cs = SET[S_CSTICK] && !SET[S_REDUCE]; float sy = cs ? in->cx * .05f : 0, spi = cs ? -in->cy * .035f : 0;
   stickYaw += (sy - stickYaw) * minf(1, dt * 6); stickPitch += (spi - stickPitch) * minf(1, dt * 6);
   f->yaw = tiltYaw + stickYaw; f->pitch = tiltPitch + stickPitch;
@@ -615,6 +637,8 @@ void app_frame(const Input *in0, float dt, Frame *f) {
   Input in = *in0; T += dt; stateT += dt; f->quit = false;
   if (SET[S_SWAP]) { uint32_t *k[3] = {&in.down, &in.held, &in.up}; for (int i = 0; i < 3; i++) { uint32_t a = *k[i] & K_A, b = *k[i] & K_B; *k[i] = (*k[i] & ~(K_A | K_B)) | (a ? K_B : 0) | (b ? K_A : 0); } }
   camera(&in, dt, f);
+  f->shot = (in.down & K_ZL) != 0;
+  if (SHOT_DONE) { shotMsg = SHOT_DONE; SHOT_DONE = 0; shotT = 1.6f; sfx(SFX_CLEAR); }
   { static float acc = 0; acc += dt; if (acc >= 1) { int w = (int)acc; STAT[STT_TIME] += w; acc -= w; } }
   { int a; while ((a = ach_check()) >= 0) { char b[48]; snprintf(b, sizeof b, "AWARD: %s", ACH[a].name); earned(b); } }
   { int u; static const char *KN[UK_KINDS] = {"COLOR", "BACKGROUND", "SHAPE", "BURSTS", "WIPE"};
@@ -636,11 +660,17 @@ void app_frame(const Input *in0, float dt, Frame *f) {
     case ST_RESULTS: results_update(&in); break;
     case ST_GAME: {
       const GameDef *g = GAMES[gameId];
-      if (STORY_EXIT) { STORY_EXIT = 0; go_wipe(ST_MENU); }
+      if (STORY_EXIT) { if (STORY_EXIT == 2) lastGame = G_PONG; STORY_EXIT = 0; go_wipe(ST_MENU); }
       if (g->over()) {
         overT += dt; memset(&in, 0, sizeof in);
         if (overT > 1.2f) { int sc = g->score(); newBest = sc > prevBest && sc > 0; go(ST_RESULTS); music(SET[S_MUSIC] > 0); }
       } else if ((in.down & K_START) || hit(&in, 280, 0, 40, 32)) { in.touchDown = false; pauseSel = 0; go(ST_PAUSE); sfx(SFX_CLICK); break; }
+      if ((in.down & K_SELECT) && !(gameId == G_FLAPPY && MODE == 3)) { go_wipe(ST_GAME); sfx(SFX_SELECT); }
+      /* L and R flip through the colors you've unlocked, in every game */
+      if (in.down & (K_L | K_R)) { int d = (in.down & K_R) ? 1 : -1, c = SETDEF[S_THEME].count, t = SET[S_THEME];
+        for (int k = 0; k < c; k++) { t = (t + d + c) % c; if (is_unlocked(UK_COLOR, t)) break; }
+        if (t != SET[S_THEME]) { SET[S_THEME] = t; settings_apply(); dirty = true; colorT = 1.2f; sfx(SFX_MOVE); } }
+      in.down &= ~(K_L | K_R); in.held &= ~(K_L | K_R);
       g->update(&in, dt);
       if (SET[S_SHAKE] && !SET[S_REDUCE]) { float s = g->shake(); if (s > 0) { f->shx = (frand() - .5f) * s * .01f; f->shy = (frand() - .5f) * s * .01f; } }
       break;
@@ -663,12 +693,17 @@ void app_frame(const Input *in0, float dt, Frame *f) {
     case ST_AWARDS: awards_top(); break;
     case ST_STATS: stats_top(); break;
     case ST_RESULTS: results_top(); break;
-    case ST_GAME: GAMES[gameId]->draw_top(); break;
+    case ST_GAME: GAMES[gameId]->draw_top();
+      if (colorT > 0) { colorT -= .016f; const char *n = SETDEF[S_THEME].opts[SET[S_THEME]]; float w = text_width(n) * 4 + 50; Col ink = cINK(), bg = cBG();
+        pen_depth(Z_WIPE + .05f, 0); fill_rrect(VW / 2 - w / 2, VH / 2 - 34, w, 68, 34, ink); text_c(n, VW / 2, VH / 2, 4, bg, NULL); }
+      break;
     case ST_PAUSE: GAMES[gameId]->draw_top(); if (fmodf(T, 1.2f) < .9f) pill("PAUSED", VH / 2, 8, cINK(), cBG()); break;
   }
   if (toastT > 0) { Col ink = cINK(), pk = cPINK(); pen_depth(Z_WIPE + .05f, 0); float y = toastT > 2.4f ? VH + 40 - (2.6f - toastT) * 500 : VH - 50;
     fill_rect(-200, y - 34, VW + 400, 68, ink); pen_depth(Z_WIPE + .1f, 0); text_c(toast, VW / 2, y, minf(5, (VW - 60) / (float)text_width(toast)), pk, NULL); }
   if (wipe_active(&SW)) wipe_draw(&SW, 40, 6, 7, 0, 0);
+  if (shotT > 0) { shotT -= dt; char b[40]; if (shotMsg > 0) snprintf(b, sizeof b, "SCREENSHOT %d SAVED", shotMsg); else snprintf(b, sizeof b, "COULDN'T SAVE THE SCREENSHOT");
+    Col ink = cINK(), bg = cBG(); pen_depth(Z_WIPE + .3f, 0); float w = text_width(b) * 3 + 40; fill_rrect(VW - w - 20, 20, w, 50, 25, ink); text_c(b, VW - 20 - w / 2, 45, 3, bg, NULL); }
   pen_begin(&f->bot, false);
   switch (state) {
     case ST_MENU: menu_bottom(); break;

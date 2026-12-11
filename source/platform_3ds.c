@@ -13,7 +13,7 @@
    GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8) | \
    GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO))
 
-#define TOP_CAP 90000
+#define TOP_CAP 140000
 #define BOT_CAP 30000
 #define SAVE_DIR "sdmc:/3ds/PhillyArcade"
 #define SAVE_PATH SAVE_DIR "/save.ini"
@@ -55,6 +55,23 @@ static void audio_init(void) {
     ndspChnReset(ch); ndspChnSetInterp(ch, NDSP_INTERP_LINEAR); ndspChnSetRate(ch, AUDIO_RATE);
     ndspChnSetFormat(ch, NDSP_FORMAT_MONO_PCM16); set_vol(ch, 1);
   }
+}
+
+/* ---------------- screenshots: ZL saves the top screen to the SD card ---------------- */
+int SHOT_DONE = 0;
+static void save_shot(void) {
+  mkdir("sdmc:/3ds", 0777); mkdir(SAVE_DIR, 0777); char dir[96]; snprintf(dir, sizeof dir, "%s/screenshots", SAVE_DIR); mkdir(dir, 0777);
+  int n = 1; char path[128]; for (; n < 1000; n++) { snprintf(path, sizeof path, "%s/shot_%03d.bmp", dir, n); FILE *t = fopen(path, "rb"); if (!t) break; fclose(t); }
+  u16 fw, fh; u8 *fb = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, &fw, &fh); int bpp = gspGetBytesPerPixel(gfxGetScreenFormat(GFX_TOP));
+  FILE *f = fopen(path, "wb"); if (!f || !fb) { if (f) fclose(f); SHOT_DONE = -1; return; }
+  int W = 400, H = 240, row = W * 3, size = 54 + row * H;
+  u8 hd[54] = {'B', 'M'}; *(u32 *)(hd + 2) = size; *(u32 *)(hd + 10) = 54; *(u32 *)(hd + 14) = 40; *(s32 *)(hd + 18) = W; *(s32 *)(hd + 22) = H; *(u16 *)(hd + 26) = 1; *(u16 *)(hd + 28) = 24; *(u32 *)(hd + 34) = row * H;
+  fwrite(hd, 1, 54, f);
+  static u8 line[400 * 3];
+  for (int y = H - 1; y >= 0; y--) {          /* BMP rows go bottom to top; the framebuffer is stored in columns, bottom to top */
+    for (int x = 0; x < W; x++) { const u8 *p = fb + (x * 240 + (239 - y)) * bpp; line[x * 3] = p[bpp == 4 ? 1 : 0]; line[x * 3 + 1] = p[bpp == 4 ? 2 : 1]; line[x * 3 + 2] = p[bpp == 4 ? 3 : 2]; }
+    fwrite(line, 1, row, f); }
+  fclose(f); SHOT_DONE = n;
 }
 
 /* ---------------- saves ---------------- */
@@ -167,7 +184,9 @@ int main(int argc, char **argv) {
     C3D_BufInfo *bi = C3D_GetBufInfo(); BufInfo_Init(bi); BufInfo_Add(bi, vbuf[cur], sizeof(Vtx), 2, 0x10);
 
     u32 ct = (f.clearTop << 8) | 0xFF, cb = (f.clearBot << 8) | 0xFF;
-    C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
+    /* no depth test: shapes are drawn back to front, like the bottom screen. Depth only places them for the 3D effect.
+       (With a depth test, two shapes at the same depth, like text on a button, fought each other and showed as noise.) */
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
     for (int eye = 0; eye < (iod > 0.001f ? 2 : 1); eye++) {
       C3D_RenderTarget *t = eye ? right : left;
       C3D_RenderTargetClear(t, C3D_CLEAR_ALL, ct, 0);
@@ -184,6 +203,7 @@ int main(int argc, char **argv) {
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uLoc_modelView, &ident);
     if (f.bot.n >= 3) C3D_DrawArrays(GPU_TRIANGLES, TOP_CAP, f.bot.n - f.bot.n % 3);
     C3D_FrameEnd(0);
+    if (f.shot) save_shot();
     cur ^= 1;
   }
 

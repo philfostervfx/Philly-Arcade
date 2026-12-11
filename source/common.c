@@ -56,16 +56,18 @@ void sparks_step(Sparks *p, float dt, float grav) {
   p->n = k;
 }
 void sparks_draw(const Sparks *p) {
+  if (SET[S_TRAIL] == 6) return;   /* NONE */
   for (int i = 0; i < p->n; i++) {
     const Spark *s = &p->s[i]; float life = 1 - s->age / s->life, k = s->size * life / 100;
     pen_depth(Z_SPARK + (i % 7) * .03f, .1f * life + .02f);
-    int style = SET[S_TRAIL]; Col c = style == 1 ? (i % 3 ? cPINK() : cINK()) : s->col; float sz = s->size * life;
+    int style = SET[S_TRAIL]; Col c = style == 1 ? (i % 3 ? cPINK() : cINK()) : s->col; float sz = s->size * life; (void)k;
+    /* every shape moves the same way: flies out, spins, shrinks away */
     switch (style) {
-      case 2: shape(&MESH_X, s->x, s->y, sz * .7f, 0, c, false, 0); break;
-      case 3: pen_save(); pen_translate(s->x, s->y); fill_rrect(-sz * .32f, -sz * .32f, sz * .64f, sz * .64f, sz * .14f, c); pen_restore(); break;
-      case 4: shape(&MESH_TRI, s->x, s->y, sz * .75f, atan2f(s->vy, s->vx), c, false, 0); break;   /* triangles point where they fly */
-      case 5: shape(&MESH_BOLT, s->x, s->y, sz * .8f, 0, c, false, 0); break;
-      default: pen_save(); pen_translate(s->x, s->y); pen_rotate(s->ang); pen_scale(k, k); pen_translate(-50, -52); fill_mesh(&MESH_STAR, c); pen_restore();
+      case 2: shape(&MESH_X, s->x, s->y, sz * .8f, s->ang, c, false, 0); break;
+      case 3: pen_save(); pen_translate(s->x, s->y); pen_rotate(s->ang); fill_rrect(-sz * .36f, -sz * .36f, sz * .72f, sz * .72f, sz * .16f, c); pen_restore(); break;
+      case 4: shape(&MESH_TRI, s->x, s->y, sz * .8f, s->ang, c, false, 0); break;
+      case 5: shape(&MESH_BOLT, s->x, s->y, sz * .8f, s->ang, c, false, 0); break;
+      default: shape(&MESH_STAR, s->x, s->y, sz * .8f, s->ang, c, false, 0); break;
     }
   }
 }

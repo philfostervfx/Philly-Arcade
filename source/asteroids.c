@@ -83,12 +83,12 @@ static void update(const Input *in, float dt) {
   if (st.mode == M_OVER) { st.dead += dt; return; }
   bool fire = in->down & (K_B | K_Y | K_X), thrust = (in->held & (K_A | K_UP)) != 0;
   if (in->touching && in->ty < 212) { fire = fire || in->touchDown; }
-  if (st.mode == M_READY) { if ((in->down & (K_A | K_B | K_Y | K_X | K_UP | K_LEFT | K_RIGHT | K_L | K_R)) || in->touchDown) { st.mode = M_PLAY; PLAYED[G_ASTRO]++; } else return; }
+  if (st.mode == M_READY) { if ((in->down & (K_A | K_B | K_Y | K_X | K_UP | K_LEFT | K_RIGHT)) || in->touchDown) { st.mode = M_PLAY; PLAYED[G_ASTRO]++; } else return; }
   if (st.x2 > 0) st.x2 -= dt; if (st.slow > 0) st.slow -= dt; if (st.inv > 0) st.inv -= dt;
   if (MODE == 2) { st.left -= dt; if (st.left <= 0) { st.left = 0; sfx(SFX_CLEAR); finish("TIME!"); return; } }
   if (st.mode == M_DEAD) { st.respawn -= dt; if (st.respawn <= 0) { st.mode = M_PLAY; st.x = VW / 2; st.y = VH / 2; st.vx = st.vy = 0; st.inv = 2; } }
   else {
-    float turn = ((in->held & (K_RIGHT | K_R)) ? 1.f : 0.f) - ((in->held & (K_LEFT | K_L)) ? 1.f : 0.f);
+    float turn = ((in->held & K_RIGHT) ? 1.f : 0.f) - ((in->held & K_LEFT) ? 1.f : 0.f);
     st.a += turn * TURN * dt;
     st.thrusting = thrust;
     if (thrust) { st.vx += cosf(st.a) * THRUST * dt; st.vy += sinf(st.a) * THRUST * dt;

@@ -6,13 +6,17 @@ const SetDef SETDEF[SET_COUNT] = {
   [S_THEME]   = {"theme",   "COLOR",        "THE WHOLE ARCADE CHANGES COLOR", 10, {"YELLOW", "NIGHT", "PINK", "CYAN", "GAMEBOY", "PAPER", "MIDNIGHT", "NEON", "BUBBLEGUM", "LEMONADE"}, 0},
   [S_BG]      = {"bg",      "BACKGROUND",   "A LIGHT TEXTURE FAR BEHIND THE GAME", 8, {"GRID", "DOTS", "LINES", "PLAIN", "STARS", "X'S", "PLUSES", "SQUARES"}, 0},
   [S_SHAPE]   = {"shape",   "PLAYER SHAPE", "YOUR SHAPE IN FLAPPY AND RUNNER", 5, {"STAR", "X", "TRIANGLE", "BOLT", "PIXEL"}, 0},
-  [S_TRAIL]   = {"trail",   "BURSTS",       "THE LITTLE SHAPES THAT FLY OUT", 6, {"CLASSIC", "PINK", "X'S", "PIXELS", "TRIANGLES", "BOLTS"}, 0},
+  [S_TRAIL]   = {"trail",   "BURSTS",       "THE LITTLE SHAPES THAT FLY OUT", 7, {"CLASSIC", "PINK", "X'S", "PIXELS", "TRIANGLES", "BOLTS", "NONE"}, 0},
   [S_WIPE]    = {"wipe",    "WIPE",         "HOW THE SCREEN WIPES BETWEEN THINGS", 4, {"PIXELS", "TRIANGLES", "X CUT", "SHUTTER"}, 0},
   [S_SOUND]   = {"sound",   "SOUND FX",     "SOUND EFFECTS VOLUME", 11, {"OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, 8},
   [S_MUSIC]   = {"music",   "MUSIC",        "MUSIC VOLUME", 11, {"OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, 6},
   [S_3D]      = {"depth",   "3D DEPTH",     "", 4, {"OFF", "LOW", "MEDIUM", "HIGH"}, 1},
-  [S_TILT]    = {"tilt2",   "TILT LOOK",    "TILT THE SYSTEM TO PEEK AROUND A LITTLE", ONOFF, 1},
-  [S_CSTICK]  = {"cstick",  "C-STICK LOOK", "", ONOFF, 1},
+  [S_TILT]    = {"tilt3",   "TILT LOOK",    "TILT THE SYSTEM TO LOOK AROUND", 3, {"OFF", "HOLD ZR", "ALWAYS"}, 1},
+  [S_CSTICK]  = {"cstick",  "C-STICK LOOK", "PUSH THE C-STICK TO LOOK AROUND", ONOFF, 1},
+  [S_TILTSTR] = {"tilt_str","STRENGTH",     "HOW FAR THE VIEW MOVES WHEN YOU TILT", 10, {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, 4},
+  [S_TILTSM]  = {"tilt_sm", "SMOOTHING",    "HIGHER IS SLOWER AND FLOATIER", 10, {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, 4},
+  [S_TILTINVX]= {"tilt_ix", "FLIP LEFT/RIGHT", "TURN THE VIEW THE OTHER WAY", ONOFF, 0},
+  [S_TILTINVY]= {"tilt_iy", "FLIP UP/DOWN", "TIP THE VIEW THE OTHER WAY", ONOFF, 0},
   [S_SHAKE]   = {"shake",   "SCREEN SHAKE", "THE SCREEN SHAKES WHEN YOU CRASH", ONOFF, 1},
   [S_CALLOUTS]= {"callouts","CALLOUTS",     "", ONOFF, 1},
   [S_SWAP]    = {"swap",    "SWAP A/B",     "B GOES FORWARD, A GOES BACK", ONOFF, 0},
@@ -39,7 +43,7 @@ const SetDef SETDEF[SET_COUNT] = {
   [W_LEVELUP] = {"w_level", "", "", ONOFF, 1},
 };
 const ModeDef MODES[GAME_COUNT][MODE_COUNT] = {
-  [G_FLAPPY] = {{"CLASSIC", "POWER-UPS, X COLUMNS, THE FLIP"}, {"PURE", "JUST YOU AND THE COLUMNS"}, {"TURBO", "EVERYTHING, BUT FAST"}, {"STORY", "THE AI THAT MADE THIS GAME HAS NOTES. 12 CHAPTERS"}},
+  [G_FLAPPY] = {{"CLASSIC", "POWER-UPS, X COLUMNS, THE FLIP"}, {"PURE", "JUST YOU AND THE COLUMNS"}, {"TURBO", "EVERYTHING, BUT FAST"}, {"STORY", "IT IS NOT FLAPPY BIRD. IT WOULD LIKE YOU TO KNOW"}},
   [G_STACK]  = {{"CLASSIC", "BONUS ROWS AND TRICK BLOCKS"}, {"PURE", "NO BONUSES. JUST TIMING"}, {"TURBO", "THE BLOCK FLIES"}},
   [G_SWEEP]  = {{"EASY", "SMALL BOARD, FEW X'S"}, {"NORMAL", "THE CLASSIC BOARD"}, {"HARD", "BIG BOARD, LOTS OF X'S"}},
   [G_SNAKE]  = {{"CLASSIC", "THE WALLS WILL GET YOU"}, {"NO WALLS", "GO OFF ONE SIDE, COME BACK THE OTHER"}, {"SPEED RUN", "60 SECONDS. EAT FAST"}},
@@ -58,7 +62,7 @@ static uint64_t UNLOCKED = 0; static uint32_t ACHDONE = 0;
 int STAT[STAT_COUNT];
 static int HIST[GAME_COUNT][20], HISTN[GAME_COUNT];
 static const char *STKEY[STAT_COUNT] = {"time", "flaps", "cols", "power", "close", "flips", "pu_run", "close_run", "drops", "perfect", "combo", "stack_lv", "opened", "stars", "boards", "noflag", "sweep_lv",
-  "sn_stars", "sn_len", "pg_pts", "pg_rally", "pg_hard", "rocks", "ast_wave", "clean_wave", "lines", "quads", "blk_lv", "jumps", "night", "run_dist", "simon", "simon_taps", "story_ch", "story_done", "story_deaths", "story_flaps"};
+  "sn_stars", "sn_len", "pg_pts", "pg_rally", "pg_hard", "rocks", "ast_wave", "clean_wave", "lines", "quads", "blk_lv", "jumps", "night", "run_dist", "simon", "simon_taps", "story2_step", "story2_ends", "story_deaths", "story2_vars"};
 static const char *GKEY[GAME_COUNT] = {"flappy", "stack", "sweeper", "snake", "pong", "asteroids", "blocks", "runner", "simon"};
 
 void settings_defaults(void) { for (int i = 0; i < SET_COUNT; i++) SET[i] = SETDEF[i].def; }
@@ -135,6 +139,7 @@ const Unlock UNLOCKS[] = {
   /* from the six newer games */
   {UK_COLOR, 6, G_SNAKE, 30}, {UK_COLOR, 7, G_RUNNER, 800}, {UK_COLOR, 8, G_ASTRO, 3000}, {UK_COLOR, 9, -3, 27},
   {UK_BG, 6, -3, 16}, {UK_BG, 7, G_BLOCKS, 5000},
+  {UK_TRAIL, 6, -2, 0},
 };
 const int UNLOCK_COUNT = sizeof(UNLOCKS) / sizeof(UNLOCKS[0]);
 static const char *GNAME[GAME_COUNT] = {"FLAPPY PHILLY", "PHILLY STACK", "PHILLY SWEEPER", "PHILLY SNAKE", "PHILLY PONG", "PHILLY ASTEROIDS", "PHILLY BLOCKS", "PHILLY RUNNER", "PHILLY SIMON"};

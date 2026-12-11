@@ -8,7 +8,9 @@ typedef struct {
   float shx, shy;              /* screen shake offset (world units) */
   float depth;                 /* stereo strength: 0 = flat ... 1.5 = high (times the 3D slider) */
   bool quit;
+  bool shot;                   /* save a screenshot of the top screen after this frame */
 } Frame;
+extern int SHOT_DONE;          /* set by the platform: the screenshot number saved, or -1 if it failed */
 
 void app_init(void);
 void app_frame(const Input *in, float dt, Frame *f);

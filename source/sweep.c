@@ -144,7 +144,7 @@ static void update(const Input *in, float dt) {
   if (in->touchDown) {
     if (SET[W_FLAGS] && in->ty < 32 && in->tx >= FLAGBTN_X && in->tx < FLAGBTN_X + FLAGBTN_W) { st.flagMode = !st.flagMode; sfx(SFX_CLICK); }
     else { int i = cell_at_bottom(in->tx, in->ty); if (i >= 0) { st.cur = i; st.curShown = false; }
-      if (st.mode == M_OVER) tap(-1, false); else tap(i, st.flagMode || (in->held & (K_L | K_R))); }
+      if (st.mode == M_OVER) tap(-1, false); else tap(i, st.flagMode || (in->held & K_Y)); }
   }
   (void)n;
   /* step */
