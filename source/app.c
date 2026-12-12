@@ -349,10 +349,14 @@ static void results_bottom(void) {
 /* ---------------- settings ---------------- */
 /* two pages: the main list, and TILT (opened from the main list). A row is a setting, or an action. */
 enum { SA_TILT = -2, SA_CREDITS = -3, SA_ERASE = -4 };
+#ifdef __EMSCRIPTEN__   /* the browser build has no tilt, so no tilt page */
+static const int PAGE_MAIN[] = {S_MUSIC, S_SOUND, S_SWAP, S_SHAKE, S_REDUCE, SA_CREDITS, SA_ERASE};
+#else
 static const int PAGE_MAIN[] = {S_MUSIC, S_SOUND, SA_TILT, S_SWAP, S_SHAKE, S_REDUCE, SA_CREDITS, SA_ERASE};
+#endif
 static const int PAGE_TILT[] = {S_TILT, S_TILTSTR, S_TILTSM, S_TILTINVX, S_TILTINVY, S_CSTICK};
 static int mainRow = 0; static float eraseT = 0; static int creditSel = 0;
-static const int *page_rows(int *n) { if (setPage) { *n = 6; return PAGE_TILT; } *n = 8; return PAGE_MAIN; }
+static const int *page_rows(int *n) { if (setPage) { *n = 6; return PAGE_TILT; } *n = (int)(sizeof PAGE_MAIN / sizeof PAGE_MAIN[0]); return PAGE_MAIN; }
 static const char *row_label(int r) { return r == SA_TILT ? "TILT" : r == SA_CREDITS ? "CREDITS" : r == SA_ERASE ? "ERASE ALL DATA" : SETDEF[r].label; }
 static bool is_slider(int s) { return s >= 0 && (SETDEF[s].count == 11 || SETDEF[s].count == 10); }
 static void change(int s, int dir) {

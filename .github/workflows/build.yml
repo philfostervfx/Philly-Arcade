@@ -50,3 +50,45 @@ jobs:
           files: |
             PhillyArcade.3dsx
             PhillyArcade.cia
+
+  web:
+    # the browser version: the same game code compiled to WebAssembly
+    needs: build
+    runs-on: ubuntu-latest
+    container: emscripten/emsdk:latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build the web version
+        run: |
+          mkdir -p web-out
+          emcc -O2 -std=gnu99 web/platform_web.c $(ls source/*.c | grep -v platform_3ds) -lm \
+            -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=67108864 -sENVIRONMENT=web \
+            --shell-file web/shell.html -o web-out/index.html
+          cd web-out && apt-get update -qq && apt-get install -y -qq zip >/dev/null && zip -q ../PhillyArcade-web.zip index.html index.js index.wasm
+
+      - name: Add it to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          files: PhillyArcade-web.zip
+
+      - name: Package for GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: web-out
+
+  pages:
+    # a playable test link: https://philfostervfx.github.io/Philly-Arcade/
+    needs: web
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+    steps:
+      - name: Deploy
+        uses: actions/deploy-pages@v4

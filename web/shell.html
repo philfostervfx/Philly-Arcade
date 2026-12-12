@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Philly Arcade</title>
+<style>
+  html, body { margin: 0; background: #000; color: #fff; font-family: "Source Sans 3", "Source Sans Pro", system-ui, sans-serif; overscroll-behavior: none; }
+  body { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px 0; box-sizing: border-box; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #wrap { --w: min(96vw, 800px, calc((100vh - 120px) * 400 / 480)); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  canvas { display: block; border-radius: 6px; }
+  #top { width: var(--w); aspect-ratio: 400 / 240; }
+  #bot { width: calc(var(--w) * .8); aspect-ratio: 320 / 240; cursor: pointer; }
+  #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #FFF000; color: #000; font-size: 28px; font-weight: 700; letter-spacing: .06em; cursor: pointer; z-index: 9; }
+  #keys { font-size: 13px; opacity: .55; text-align: center; max-width: 92vw; line-height: 1.6; }
+  #pad { display: none; width: min(96vw, 520px); justify-content: space-between; align-items: center; }
+  .touch #pad { display: flex; } .touch #keys { display: none; }
+  .grp { display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(3, 52px); gap: 2px; }
+  .b { border-radius: 50%; background: #1b1b1b; color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 18px; }
+  .d { border-radius: 8px; }
+  .b.on { background: #FF0098; }
+  .mid { display: flex; flex-direction: column; gap: 8px; }
+  .pill { border-radius: 14px; padding: 8px 12px; font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="start">TAP TO PLAY</div>
+<div id="wrap">
+  <canvas id="top" width="800" height="480"></canvas>
+  <canvas id="bot" width="640" height="480"></canvas>
+</div>
+<div id="pad">
+  <div class="grp">
+    <span></span><div class="b d" data-k="1024">&#9650;</div><span></span>
+    <div class="b d" data-k="4096">&#9664;</div><span></span><div class="b d" data-k="8192">&#9654;</div>
+    <span></span><div class="b d" data-k="2048">&#9660;</div><span></span>
+  </div>
+  <div class="mid">
+    <div class="b pill" data-k="16">L</div><div class="b pill" data-k="256">START</div><div class="b pill" data-k="512">SELECT</div><div class="b pill" data-k="32">R</div>
+  </div>
+  <div class="grp">
+    <span></span><div class="b" data-k="4">X</div><span></span>
+    <div class="b" data-k="8">Y</div><span></span><div class="b" data-k="1">A</div>
+    <span></span><div class="b" data-k="2">B</div><span></span>
+  </div>
+</div>
+<div id="keys">ARROWS: D-PAD &nbsp;·&nbsp; X or SPACE: A &nbsp;·&nbsp; Z: B &nbsp;·&nbsp; S: X &nbsp;·&nbsp; A: Y &nbsp;·&nbsp; Q / W: L / R &nbsp;·&nbsp; ENTER: START &nbsp;·&nbsp; SHIFT: SELECT &nbsp;·&nbsp; CLICK THE BOTTOM SCREEN TO TOUCH &nbsp;·&nbsp; CONTROLLERS WORK TOO</div>
+<script>
+var PA = (function () {
+  var K = { A: 1, B: 2, X: 4, Y: 8, L: 16, R: 32, ZL: 64, ZR: 128, START: 256, SELECT: 512, UP: 1024, DOWN: 2048, LEFT: 4096, RIGHT: 8192 };
+  var KEYMAP = { ArrowUp: K.UP, ArrowDown: K.DOWN, ArrowLeft: K.LEFT, ArrowRight: K.RIGHT, KeyX: K.A, Space: K.A, KeyZ: K.B, KeyS: K.X, KeyA: K.Y,
+                 KeyQ: K.L, KeyW: K.R, Enter: K.START, ShiftLeft: K.SELECT, ShiftRight: K.SELECT, Escape: K.START };
+  var pending = null, keys = 0, padKeys = 0, touch = { on: false, x: 0, y: 0 }, IN = 0, ctx = null, sounds = new Map(), music = null, musicKey = 0, gain = null;
+  var top = document.getElementById('top'), bot = document.getElementById('bot'), tctx = top.getContext('2d'), bctx = bot.getContext('2d');
+  var timg = null, bimg = null;
+  if ('ontouchstart' in window) document.body.classList.add('touch');
+
+  addEventListener('keydown', function (e) { var k = KEYMAP[e.code]; if (k) { keys |= k; e.preventDefault(); } });
+  addEventListener('keyup', function (e) { var k = KEYMAP[e.code]; if (k) { keys &= ~k; e.preventDefault(); } });
+  addEventListener('blur', function () { keys = 0; padKeys = 0; touch.on = false; });
+
+  /* the bottom screen is the touch screen, in 320 x 240 pixels */
+  function where(e) { var r = bot.getBoundingClientRect(); touch.x = Math.round((e.clientX - r.left) / r.width * 320); touch.y = Math.round((e.clientY - r.top) / r.height * 240); }
+  bot.addEventListener('pointerdown', function (e) { bot.setPointerCapture(e.pointerId); touch.on = true; where(e); e.preventDefault(); });
+  bot.addEventListener('pointermove', function (e) { if (touch.on) where(e); });
+  bot.addEventListener('pointerup', function () { touch.on = false; });
+  bot.addEventListener('pointercancel', function () { touch.on = false; });
+
+  /* on-screen buttons for phones */
+  document.querySelectorAll('#pad .b').forEach(function (b) {
+    var k = +b.dataset.k;
+    b.addEventListener('pointerdown', function (e) { b.setPointerCapture(e.pointerId); padKeys |= k; b.classList.add('on'); e.preventDefault(); });
+    var up = function () { padKeys &= ~k; b.classList.remove('on'); };
+    b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+  });
+
+  /* controllers: Nintendo positions (right = A, bottom = B, top = X, left = Y) */
+  function gamepad() {
+    var out = { k: 0, cx: 0, cy: 0 }, pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++) { var p = pads[i]; if (!p) continue;
+      var b = function (n) { return p.buttons[n] && p.buttons[n].pressed; };
+      if (b(1)) out.k |= K.A; if (b(0)) out.k |= K.B; if (b(3)) out.k |= K.X; if (b(2)) out.k |= K.Y;
+      if (b(4)) out.k |= K.L; if (b(5)) out.k |= K.R; if (b(6)) out.k |= K.ZL; if (b(7)) out.k |= K.ZR;
+      if (b(8)) out.k |= K.SELECT; if (b(9)) out.k |= K.START;
+      if (b(12) || p.axes[1] < -.5) out.k |= K.UP; if (b(13) || p.axes[1] > .5) out.k |= K.DOWN;
+      if (b(14) || p.axes[0] < -.5) out.k |= K.LEFT; if (b(15) || p.axes[0] > .5) out.k |= K.RIGHT;
+      if (p.axes.length > 3) { out.cx = p.axes[2]; out.cy = -p.axes[3]; } }
+    return out;
+  }
+
+  /* sound starts on the first tap or key, as browsers require */
+  function unlock() { if (!ctx) { var AC = window.AudioContext || window.webkitAudioContext; if (AC) { ctx = new AC(); gain = ctx.createGain(); gain.connect(ctx.destination); } }
+    if (ctx && ctx.state === 'suspended') ctx.resume();
+    if (ctx && pending) { var m = pending; pending = null; api.play(m.H, m.p, m.n, m.v, 1); } }
+  var startEl = document.getElementById('start');
+  startEl.addEventListener('pointerdown', function () { unlock(); startEl.remove(); });
+  addEventListener('keydown', function () { unlock(); if (startEl.parentNode) startEl.remove(); });
+
+  function buffer(H, p, n) {
+    var key = p + ':' + n, b = sounds.get(key); if (b) return b;
+    var src = H.subarray(p >> 1, (p >> 1) + n); b = ctx.createBuffer(1, n, 22050); var d = b.getChannelData(0);
+    for (var i = 0; i < n; i++) d[i] = src[i] / 32768; sounds.set(key, b); return b;
+  }
+  var api = {
+    init: function (p) { IN = p >> 2; },
+    poll: function (HEAP32) {
+      var g = gamepad(); HEAP32[IN] = keys | padKeys | g.k; HEAP32[IN + 1] = touch.on ? 1 : 0; HEAP32[IN + 2] = touch.x; HEAP32[IN + 3] = touch.y;
+      HEAP32[IN + 8] = Math.round(g.cx * 1000); HEAP32[IN + 9] = Math.round(g.cy * 1000);
+    },
+    present: function (HEAPU8, tp, tw, th, bp, bw, bh) {
+      if (!timg) { timg = tctx.createImageData(tw, th); bimg = bctx.createImageData(bw, bh); }
+      timg.data.set(HEAPU8.subarray(tp, tp + tw * th * 4)); tctx.putImageData(timg, 0, 0);
+      bimg.data.set(HEAPU8.subarray(bp, bp + bw * bh * 4)); bctx.putImageData(bimg, 0, 0);
+    },
+    play: function (H, p, n, v, loop) {
+      if (!ctx) { if (loop) pending = n ? { H: H, p: p, n: n, v: v } : null; return; }
+      if (loop) { var key = p + ':' + n; if (key === musicKey && music) return; if (music) { try { music.stop(); } catch (e) {} music = null; } musicKey = key; if (!p || !n) return; }
+      var s = ctx.createBufferSource(); s.buffer = buffer(H, p, n); var g = ctx.createGain(); g.gain.value = v; s.connect(g); g.connect(gain);
+      if (loop) { s.loop = true; music = s; } s.start();
+    }
+  };
+  return api;
+})();
+var Module = { canvas: document.getElementById('top') };
+</script>
+{{{ SCRIPT }}}
+</body>
