@@ -14,6 +14,7 @@ char *plat_load(void) { return saveBuf[0] ? strdup(saveBuf) : NULL; }
 int SHOT_DONE = 0;
 const char *plat_username(void) { return getenv("PCNAME") ? getenv("PCNAME") : "PHIL"; }
 #include <time.h>
+int plat_day(void) { return getenv("PCDAY") ? atoi(getenv("PCDAY")) : (int)(time(NULL) / 86400); }
 void plat_clock(int *h, int *m) { if (getenv("PCHOUR")) { *h = atoi(getenv("PCHOUR")); *m = 43; return; } time_t t = time(NULL); struct tm *lt = localtime(&t); *h = lt->tm_hour; *m = lt->tm_min; }
 
 typedef struct { int w, h; uint8_t *rgb; float *z; } Img;

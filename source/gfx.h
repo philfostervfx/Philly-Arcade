@@ -44,4 +44,5 @@ int glyph_bits(char ch, uint8_t rows[7]);   /* a font glyph's width and its 7 ro
 void smiley(float x, float y, float d, Col face, Col ink, Col tongue);
 
 /* colors from the active theme */
+float lum(Col c); float contrast(Col a, Col b); Col on(Col fill); Col rd(Col fg, Col bg);
 Col cBG(void); Col cINK(void); Col cPINK(void); Col cBLUE(void); Col cPAPER(void);

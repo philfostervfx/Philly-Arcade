@@ -17,12 +17,12 @@ static struct {
   int mode; float t, dead, shake, y, vy, speed, dist, nextOb, ang; bool ground, duck; int jumps;
   Ob o[MAXO]; float x2, slow; bool shield; float inv; int score, bonus; bool night; int nextNight; const char *msg;
 } st;
-static Sparks SP; static Pops PO; static Wipe WIPE = {-1, false};
+static Sparks SP; static Pops PO;
 static Theme NIGHT_TH;
 
 static void start(void) {
   memset(&st, 0, sizeof st); st.mode = M_READY; st.y = GROUND; st.ground = true; st.speed = MODE == 1 ? 640 : 440; st.nextOb = 500; st.nextNight = NIGHT_EVERY;
-  sparks_clear(&SP); pops_clear(&PO); WIPE.t = -1;
+  sparks_clear(&SP); pops_clear(&PO);
 }
 static void add(int kind, float x, float y, int n) { for (int i = 0; i < MAXO; i++) if (!st.o[i].alive) { Ob *o = &st.o[i]; o->x = x; o->y = y; o->kind = kind; o->n = n; o->alive = true; o->passed = false; return; } }
 static void spawn(void) {
@@ -53,7 +53,6 @@ static void update(const Input *in, float dt) {
   st.t += dt;
   if (st.shake > 0) st.shake = maxf(0, st.shake - dt * 40);
   sparks_step(&SP, dt, 1); pops_step(&PO, dt, 0);
-  if (wipe_step(&WIPE, dt)) { st.night = !st.night; if (st.night) stat_max(STT_NIGHT, 1); }
   if (st.mode == M_OVER) { st.dead += dt; return; }
   bool jump = (in->down & (K_A | K_B | K_X | K_UP)) || (in->touchDown && in->ty < 212), hold = (in->held & (K_A | K_B | K_X | K_UP)) || in->touching;
   st.duck = (in->held & K_DOWN) != 0;
@@ -68,7 +67,7 @@ static void update(const Input *in, float dt) {
   st.dist += v * dt / 10 * (st.x2 > 0 ? 2 : 1); 
   st.score = (int)st.dist + st.bonus;
   st.ang += dt * v / 60;
-  if (st.score >= st.nextNight) { st.nextNight += NIGHT_EVERY; wipe_start(&WIPE); sfx(SFX_SWEEP); }
+  if (st.score >= st.nextNight) { st.nextNight += NIGHT_EVERY; st.night = !st.night; if (st.night) stat_max(STT_NIGHT, 1); sfx(SFX_SWEEP); }   /* a hard cut to inverted */
   st.nextOb -= v * dt; if (st.nextOb <= 0) spawn();
   float h = st.duck && st.ground ? PS * .5f : PS, top = st.y - h, bot = st.y;
   for (int i = 0; i < MAXO; i++) { Ob *o = &st.o[i]; if (!o->alive) continue; o->x -= v * dt * (o->kind == 1 ? 1.25f : 1);
@@ -110,7 +109,6 @@ static void draw_top(void) {
   sparks_draw(&SP); pops_draw(&PO);
   if (st.mode == M_READY) { pen_depth(Z_POP, 0); text_c("PRESS A TO RUN", VW / 2, 200, 5, bg, &ink); }
   TH = day;
-  wipe_draw(&WIPE, 40, 6, 7, 0, 0);
 }
 static void draw_bottom(void) {
   char b[40]; const char *status = b;

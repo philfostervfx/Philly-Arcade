@@ -92,6 +92,7 @@ const char *plat_username(void) {
   while (n > 0 && name[n - 1] == ' ') n--;
   name[n] = 0; return name;
 }
+int plat_day(void) { return (int)(time(NULL) / 86400); }
 void plat_clock(int *h, int *m) { time_t t = time(NULL); struct tm *lt = localtime(&t); *h = lt ? lt->tm_hour : 12; *m = lt ? lt->tm_min : 0; }
 char *plat_load(void) {
   FILE *f = fopen(SAVE_PATH, "r"); if (!f) return NULL;

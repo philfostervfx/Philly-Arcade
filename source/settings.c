@@ -3,10 +3,10 @@
 
 #define ONOFF 2, {"OFF", "ON"}
 const SetDef SETDEF[SET_COUNT] = {
-  [S_THEME]   = {"theme",   "COLOR",        "THE WHOLE ARCADE CHANGES COLOR", 10, {"YELLOW", "NIGHT", "PINK", "CYAN", "GAMEBOY", "PAPER", "MIDNIGHT", "NEON", "BUBBLEGUM", "LEMONADE"}, 0},
+  [S_THEME]   = {"theme",   "COLOR",        "THE WHOLE ARCADE CHANGES COLOR", 11, {"YELLOW", "NIGHT", "PINK", "CYAN", "GAMEBOY", "PAPER", "MIDNIGHT", "NEON", "BUBBLEGUM", "LEMONADE", "HOT"}, 0},
   [S_BG]      = {"bg",      "BACKGROUND",   "A LIGHT TEXTURE FAR BEHIND THE GAME", 8, {"GRID", "DOTS", "LINES", "PLAIN", "STARS", "X'S", "PLUSES", "SQUARES"}, 0},
   [S_SHAPE]   = {"shape",   "PLAYER SHAPE", "YOUR SHAPE IN FLAPPY AND RUNNER", 5, {"STAR", "X", "TRIANGLE", "BOLT", "PIXEL"}, 0},
-  [S_TRAIL]   = {"trail",   "BURSTS",       "THE LITTLE SHAPES THAT FLY OUT", 7, {"CLASSIC", "PINK", "X'S", "PIXELS", "TRIANGLES", "BOLTS", "NONE"}, 0},
+  [S_TRAIL]   = {"trail",   "BURSTS",       "THE LITTLE SHAPES THAT FLY OUT", 8, {"CLASSIC", "PINK", "X'S", "PIXELS", "TRIANGLES", "BOLTS", "NONE", "CONFETTI"}, 0},
   [S_WIPE]    = {"wipe",    "WIPE",         "HOW THE SCREEN WIPES BETWEEN THINGS", 4, {"PIXELS", "TRIANGLES", "X CUT", "SHUTTER"}, 0},
   [S_SOUND]   = {"sound",   "SOUND FX",     "SOUND EFFECTS VOLUME", 11, {"OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, 8},
   [S_MUSIC]   = {"music",   "MUSIC",        "MUSIC VOLUME", 11, {"OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, 6},
@@ -52,8 +52,14 @@ const ModeDef MODES[GAME_COUNT][MODE_COUNT] = {
   [G_BLOCKS] = {{"MARATHON", "GOES UNTIL YOU TOP OUT"}, {"ULTRA", "2 MINUTES. SCORE ALL YOU CAN"}, {"40 LINES", "CLEAR 40. FASTER = MORE POINTS"}},
   [G_RUNNER] = {{"CLASSIC", "RUN, JUMP, GRAB POWER-UPS"}, {"HARD", "STARTS FAST, MORE X'S"}, {"PURE", "NO POWER-UPS"}},
   [G_SIMON]  = {{"CLASSIC", "WATCH IT, THEN REPEAT IT"}, {"REVERSE", "REPEAT IT BACKWARDS"}, {"SPEED", "IT PLAYS FASTER EVERY ROUND"}},
+  [G_SHOOT]  = {{"CLASSIC", "EVERY OTHER COLUMN IS SOLID. PINK CELLS ARE ARMOR"}, {"NO GAPS", "EVERY COLUMN IS SOLID"}, {"RAPID FIRE", "YOU NEVER STOP SHOOTING"}},
+  [G_RHYTHMG]= {{"SLOW JAM", "A NICE EASY TEMPO"}, {"MAIN THEME", "A LITTLE FASTER"}, {"DOUBLE TIME", "GOOD LUCK"}},
+  [G_QUEST]  = {{"NORMAL", "10 HP, 2 POTIONS. HOW DEEP CAN YOU GO?"}, {"HARD", "THE COLUMNS HIT HARDER"}, {"IRON STAR", "5 HP. NO POTIONS. NO LOOT"}},
+  [G_DATES]  = {{"COLUMN", "SHY. STEADY. WANTS SOMEONE WHO STAYS"}, {"PIPE", "GREEN. CONFIDENT. FROM A DIFFERENT GAME"}, {"X", "TROUBLE. ENDS RUNS. LIKES DANGER"}},
+  [G_ADVENT] = {{"THE GOLDEN FLAP", "FIND IT IN AS FEW MOVES AS YOU CAN"}},
 };
 int MODE = 0;
+bool game_locked(int g) { static const int BIT[5] = {2, 4, 1, 8, 16}; return g >= G_SHOOT && !(STAT[STT_GENRES] & BIT[g - G_SHOOT]); }
 int mode_count(int g) { int n = 0; while (n < MODE_COUNT && MODES[g][n].name) n++; return n; }
 int BESTM[GAME_COUNT][MODE_COUNT];
 int SET[SET_COUNT];
@@ -62,8 +68,8 @@ static uint64_t UNLOCKED = 0; static uint32_t ACHDONE = 0;
 int STAT[STAT_COUNT];
 static int HIST[GAME_COUNT][20], HISTN[GAME_COUNT];
 static const char *STKEY[STAT_COUNT] = {"time", "flaps", "cols", "power", "close", "flips", "pu_run", "close_run", "drops", "perfect", "combo", "stack_lv", "opened", "stars", "boards", "noflag", "sweep_lv",
-  "sn_stars", "sn_len", "pg_pts", "pg_rally", "pg_hard", "rocks", "ast_wave", "clean_wave", "lines", "quads", "blk_lv", "jumps", "night", "run_dist", "simon", "simon_taps", "story2_step", "story2_ends", "story_deaths", "story2_vars"};
-static const char *GKEY[GAME_COUNT] = {"flappy", "stack", "sweeper", "snake", "pong", "asteroids", "blocks", "runner", "simon"};
+  "sn_stars", "sn_len", "pg_pts", "pg_rally", "pg_hard", "rocks", "ast_wave", "clean_wave", "lines", "quads", "blk_lv", "jumps", "night", "run_dist", "simon", "simon_taps", "story2_step", "story2_ends", "story_deaths", "story2_vars", "genres", "tickets", "daily_day", "daily_streak", "daily_best"};
+static const char *GKEY[GAME_COUNT] = {"flappy", "stack", "sweeper", "snake", "pong", "asteroids", "blocks", "runner", "simon", "shooter", "rhythm", "quest", "dates", "adventure"};
 
 void settings_defaults(void) { for (int i = 0; i < SET_COUNT; i++) SET[i] = SETDEF[i].def; }
 void settings_apply(void) {
@@ -140,11 +146,13 @@ const Unlock UNLOCKS[] = {
   {UK_COLOR, 6, G_SNAKE, 30}, {UK_COLOR, 7, G_RUNNER, 800}, {UK_COLOR, 8, G_ASTRO, 3000}, {UK_COLOR, 9, -3, 27},
   {UK_BG, 6, -3, 16}, {UK_BG, 7, G_BLOCKS, 5000},
   {UK_TRAIL, 6, -2, 0},
+  /* prize counter only */
+  {UK_COLOR, 10, -4, 250}, {UK_TRAIL, 7, -4, 200},
 };
 const int UNLOCK_COUNT = sizeof(UNLOCKS) / sizeof(UNLOCKS[0]);
-static const char *GNAME[GAME_COUNT] = {"FLAPPY PHILLY", "PHILLY STACK", "PHILLY SWEEPER", "PHILLY SNAKE", "PHILLY PONG", "PHILLY ASTEROIDS", "PHILLY BLOCKS", "PHILLY RUNNER", "PHILLY SIMON"};
+static const char *GNAME[GAME_COUNT] = {"FLAPPY PHILLY", "PHILLY STACK", "PHILLY SWEEPER", "PHILLY SNAKE", "PHILLY PONG", "PHILLY ASTEROIDS", "PHILLY BLOCKS", "PHILLY RUNNER", "PHILLY SIMON", "PHILLY SHOOTER", "PHILLY RHYTHM", "PHILLY QUEST", "PHILLY DATES", "PHILLY ADVENTURE"};
 static bool earned(int i) {
-  const Unlock *u = &UNLOCKS[i]; if (u->game == -2) return true;
+  const Unlock *u = &UNLOCKS[i]; if (u->game == -2) return true; if (u->game == -4) return false;
   if (u->game == -1) { int t = 0; for (int g = 0; g < GAME_COUNT; g++) t += PLAYED[g]; return t >= u->need; }
   if (u->game == -3) return ach_done(u->need);
   return best_any(u->game) >= u->need || LIVE[u->game] >= u->need;
@@ -160,6 +168,7 @@ const char *unlock_need(int i, char *buf, int n) {
   const Unlock *u = &UNLOCKS[i];
   if (u->game == -2) snprintf(buf, n, "UNLOCKED FROM THE START");
   else if (u->game == -3) snprintf(buf, n, "ACHIEVEMENT: %s", ACH[u->need].name);
+  else if (u->game == -4) snprintf(buf, n, "ONLY AT THE PRIZE COUNTER: %d TICKETS", u->need);
   else if (u->game == -1) { int t = 0; for (int g = 0; g < GAME_COUNT; g++) t += PLAYED[g]; snprintf(buf, n, "PLAY %d GAMES (%d SO FAR)", u->need, t); }
   else snprintf(buf, n, "SCORE %d IN %s (BEST %d)", u->need, GNAME[u->game], best_any(u->game));
   return buf;
@@ -171,6 +180,10 @@ const char *unlock_name(int i) {
        : u->kind == UK_TRAIL ? SETDEF[S_TRAIL].opts[u->value] : SETDEF[S_WIPE].opts[u->value];
 }
 
+int unlock_price(int i) { const Unlock *u = &UNLOCKS[i]; if (u->game == -4) return u->need; if (u->game == -3) return 150; if (u->game == -1) return 50;
+  return u->kind == UK_SHAPE ? 90 : u->kind <= UK_BG ? 60 : 75; }
+bool unlock_has(int i) { return UNLOCKS[i].game == -2 || (UNLOCKED >> i & 1ull); }
+bool unlock_buy(int i) { if (unlock_has(i) || STAT[STT_TICKETS] < unlock_price(i)) return false; STAT[STT_TICKETS] -= unlock_price(i); UNLOCKED |= 1ull << i; settings_save(); return true; }
 int unlocks_left(int g) { int n = 0; for (int i = 0; i < UNLOCK_COUNT; i++) if (UNLOCKS[i].game == g && !(UNLOCKED >> i & 1ull)) n++; return n; }
 int unlock_next(int g) { int b = -1; for (int i = 0; i < UNLOCK_COUNT; i++) if (UNLOCKS[i].game == g && !(UNLOCKED >> i & 1ull) && (b < 0 || UNLOCKS[i].need < UNLOCKS[b].need)) b = i; return b; }
 

@@ -12,7 +12,9 @@ enum {
   W_BOARD, W_XS, W_STARS, W_FLAGS, W_CHORD, W_LEVELUP,
   SET_COUNT
 };
-enum { G_FLAPPY, G_STACK, G_SWEEP, G_SNAKE, G_PONG, G_ASTRO, G_BLOCKS, G_RUNNER, G_SIMON, GAME_COUNT };
+enum { G_FLAPPY, G_STACK, G_SWEEP, G_SNAKE, G_PONG, G_ASTRO, G_BLOCKS, G_RUNNER, G_SIMON, G_SHOOT, G_RHYTHMG, G_QUEST, G_DATES, G_ADVENT, GAME_COUNT };
+#define FIRST_GENRE G_SHOOT
+bool game_locked(int g);   /* genre games stay locked until you finish that part of Flappy's story */
 
 typedef struct { const char *key, *label, *help; int count; const char *opts[11]; int def; } SetDef;
 extern const SetDef SETDEF[SET_COUNT];
@@ -47,6 +49,7 @@ int unlock_check(void);                  /* a newly earned unlock's index, or -1
 const char *unlock_need(int i, char *buf, int n);
 int unlock_total(void);
 const char *unlock_name(int i);
+int unlock_price(int i); bool unlock_has(int i); bool unlock_buy(int i);   /* the prize counter */
 int unlocks_left(int game);             /* score unlocks still to earn in this game */
 int unlock_next(int game);              /* the closest locked score unlock for this game, or -1 */
 
@@ -55,7 +58,7 @@ enum { STT_TIME, STT_FLAPS, STT_COLS, STT_POWER, STT_CLOSE, STT_FLIPS, STT_BEST_
        STT_DROPS, STT_PERFECT, STT_COMBO, STT_STACK_LEVEL, STT_OPENED, STT_STARS, STT_BOARDS, STT_NOFLAG, STT_SWEEP_LEVEL,
        STT_SNAKE_STARS, STT_SNAKE_LEN, STT_PONG_POINTS, STT_PONG_RALLY, STT_PONG_HARD, STT_ROCKS, STT_AST_WAVE, STT_CLEAN_WAVE,
        STT_LINES, STT_QUADS, STT_BLOCK_LEVEL, STT_JUMPS, STT_NIGHT, STT_RUN_DIST, STT_SIMON_ROUND, STT_SIMON_TAPS,
-       STT_STORY_CH, STT_STORY_DONE, STT_STORY_DEATHS, STT_STORY_FLAPS, STAT_COUNT };
+       STT_STORY_CH, STT_STORY_DONE, STT_STORY_DEATHS, STT_STORY_FLAPS, STT_GENRES, STT_TICKETS, STT_DAILY_DAY, STT_DAILY_STREAK, STT_DAILY_BEST, STAT_COUNT };
 int mode_count(int game);
 extern int STAT[STAT_COUNT];
 void stat_add(int s, int n);

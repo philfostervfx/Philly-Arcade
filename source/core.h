@@ -77,4 +77,5 @@ bool plat_save(const char *text);
 char *plat_load(void);                                /* malloc'd, or NULL */
 const char *plat_username(void);                      /* the system's user name in capitals, or "" */
 void plat_clock(int *hour, int *minute);              /* local time, 24-hour */
+int plat_day(void);                                   /* days since 1970, local */
 #define AUDIO_RATE 22050

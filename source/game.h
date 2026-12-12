@@ -15,7 +15,7 @@ typedef struct {
   bool (*over)(void);                       /* the run has ended: the app shows the results */
 } GameDef;
 
-extern const GameDef GAME_FLAPPY, GAME_STACK, GAME_SWEEP, GAME_SNAKE, GAME_PONG, GAME_ASTRO, GAME_BLOCKS, GAME_RUNNER, GAME_SIMON;
+extern const GameDef GAME_FLAPPY, GAME_STACK, GAME_SWEEP, GAME_SNAKE, GAME_PONG, GAME_ASTRO, GAME_BLOCKS, GAME_RUNNER, GAME_SIMON, GAME_SHOOT, GAME_RHYTHMG, GAME_QUEST, GAME_DATES, GAME_ADVENT;
 extern const GameDef *const GAMES[GAME_COUNT];
 
 /* faint brand shapes floating far behind the play area, for depth (shared by the games and menus) */

@@ -5,9 +5,16 @@
    Included by flappy.c (it reaches into the game's state directly). */
 
 int STORY_EXIT = 0; bool STORY_NOQUIT = false;
+static float storyClock = 0;
+#ifdef PC_AUTOPILOT
+#define SLOG(...) fprintf(stderr, __VA_ARGS__)
+#else
+#define SLOG(...) ((void)0)
+#endif
+
 
 enum { O_TITLE, O_LABEL, O_SAY, O_COL, O_PLAY, O_AT, O_ATF, O_FLAG, O_UNFLAG, O_SCENE, O_SETV, O_IFV, O_GOTO, O_SETN, O_ADDN, O_IFN, O_IFCOUNT,
-       O_CHOICE, O_OPT, O_CHECK, O_ENDING, O_EXIT };
+       O_CHOICE, O_OPT, O_CHECK, O_ENDING, O_EXIT, O_SPAWN, O_ACT, O_ENEMY, O_WIN, O_IFZ, O_OVER, O_LOOT, O_FLIGHT, O_BONUS };
 enum { FL_SHOOT = 1, FL_RHYTHM = 2, FL_FB = 4 };
 enum { ART_GAME, ART_RPG, ART_DATE, ART_TEXT, ART_HUB, ART_WED };
 enum { V_RPG = 1, V_SHMUP = 2, V_RHY = 4, V_DATE = 8, V_TEXT = 16, V_LOVE = 32 };
@@ -280,8 +287,8 @@ static const Step SCRIPT[] = {
 };
 #define NSTEPS ((int)(sizeof SCRIPT / sizeof SCRIPT[0]))
 #define NENDINGS 5
-static const char *PART_NAME[8] = {"PROLOGUE", "THE RPG", "THE SHOOTER", "THE RHYTHM GAME", "THE DATING SIM", "THE TEXT ADVENTURE", "SOMETHING ORIGINAL", "THE END"};
-static const char *QUIPS[8][4] = {
+static const char *PART_NAME[11] = {"PROLOGUE", "THE RPG", "THE SHOOTER", "THE RHYTHM GAME", "THE DATING SIM", "THE TEXT ADVENTURE", "SOMETHING ORIGINAL", "THE END", "", "", ""};
+static const char *QUIPS[11][4] = {
   {"THAT WAS A COLUMN. NOT A PIPE. REMEMBER THAT.", "A BIRD WOULD HAVE MADE THAT. YOU'RE NOT A BIRD. GOOD.", "OKAY. AGAIN. NOBODY SAW.", "THAT HAPPENS IN FLAPPY BIRD TOO. NOT THAT I'D KNOW."},
   {"STAR FAINTED!", "GAME OVER. CONTINUE? YOU HAVE NO CHOICE. CONTINUE.", "THE COLUMN USED STAND THERE. IT WORKED.", "YOU BLACKED OUT. YOU WOKE UP HERE."},
   {"YOU FORGOT TO SHOOT. IT'S THE ONLY THING YOU DO NOW.", "HULL BREACH! I DON'T KNOW WHAT THAT MEANS.", "MISSION FAILED. WE'LL GET 'EM NEXT TIME.", "THAT COLUMN HAD ARMOR."},
@@ -290,6 +297,7 @@ static const char *QUIPS[8][4] = {
   {"YOU HAVE DIED. > RESTART", "YOU WERE EATEN BY A GRUE. THE GRUE WAS A COLUMN.", "> UNDO. NOT A COMMAND.", "IT IS PITCH BLACK. YOU HIT A COLUMN."},
   {"THAT'S NOT FAIR. THAT GAME IS HARD.", "THIS IS WHY PEOPLE THREW THEIR PHONES.", "THE BIRD IS FINE. DON'T WORRY ABOUT THE BIRD.", "OKAY THAT WAS VERY FLAPPY BIRD OF YOU."},
   {"NOT NOW. WE'RE ALMOST DONE.", "SO CLOSE TO THE END.", "AGAIN. FOR THE ENDING.", "THE ENDING CAN WAIT. A LITTLE."},
+  {"", "", "", ""}, {"", "", "", ""}, {"", "", "", ""},
 };
 static const char *COLTURN[4] = {"THE COLUMN USED STAND THERE. NOTHING HAPPENED.", "THE COLUMN USED BE TALL. IT WAS ALREADY TALL.",
   "THE COLUMN IS THINKING ABOUT ITS FAMILY.", "THE COLUMN USED BLOCK. IT IS VERY GOOD AT BLOCKING."};
@@ -298,10 +306,13 @@ static const char *TFLAP[3] = {"YOU FLAP. YOU MOVE ONE COLUMN EAST. THERE IS ANO
 static const char *HUBLINES[3] = {"PICK ONE. ANY ONE. I'LL BECOME IT.", "ONE DOWN. NOBODY HAS CALLED ME FLAPPY BIRD IN MINUTES. WHAT NEXT?",
   "TWO DOWN. I'M STARTING TO FEEL LIKE A WHOLE NEW GAME. ONE MORE."};
 
+#include "flappy_genres.h"
+
 typedef struct { int who; char text[160]; } Msg;   /* who: 0 = the game, 1 = column or your pick */
-typedef struct { float x, y; bool on; } Bullet;
+typedef struct { float x, y, vy; bool on; } Bullet;
 static struct {
-  int step, part, flags, vars, art, reg[4];
+  int step, part, flags, vars, art, reg[16];
+  bool over, dying; int score; char msg[160]; int en; float fireT;
   float t, typed; char cur[200]; bool col;
   int seg, target, check, fired; bool segEnd;
   int sel; int opt[6], nopt; char prompt[64];
@@ -312,7 +323,11 @@ static struct {
   int quip; bool idle; int endId; float endT;
 } SY;
 
-static bool story(void) { return MODE == 3; }
+static const Step *SC = SCRIPT; static int NSC = NSTEPS, GENRE = GN_STORY;
+static bool story(void) { return storyOn; }
+static bool endless(void) { return GENRE == GN_SHOOTER || GENRE == GN_RHYTHM; }
+static float beatP(void) { if (GENRE != GN_RHYTHM) return .5f; static const float K[3] = {1, 1.2f, 1.4f}; return (SPACING / SPEED) / 2 / K[MODE % 3]; }
+static float speedK(void) { static const float K[3] = {1, 1.2f, 1.4f}; return GENRE == GN_RHYTHM ? K[MODE % 3] : 1; }
 static bool flag(int f) { return (SY.flags & f) != 0; }
 static bool story_fb(void) { return flag(FL_FB); }
 static int genres_done(void) { int n = 0; for (int v = V_RPG; v <= V_TEXT; v <<= 1) n += (SY.vars & v) != 0; return n; }
@@ -337,6 +352,19 @@ static void fmt(const char *s, char *out, int n) {
       snprintf(v, sizeof v, "%s", r > .8f ? "GRADE: S. YOU HAVE RHYTHM. I DON'T. I'M A CLICK." : r > .6f ? "GRADE: A. VERY GOOD. YOU FLAP LIKE A DRUMMER." :
                r > .4f ? "GRADE: B. YOU HAD THE BEAT SOMETIMES. THE BEAT HAD YOU SOMETIMES." : r > .2f ? "GRADE: C. THE BEAT AND YOU WERE IN DIFFERENT ROOMS." :
                "GRADE: F. YOU MIGHT BE MORE OF A FLAPPY BIRD PERSON. THAT WAS A JOKE. PLEASE DON'T BE."); }
+    else if (!strcmp(key, "FLOOR")) snprintf(v, sizeof v, "%d", SY.reg[R_FLOOR]);
+    else if (!strcmp(key, "FLOORLINE")) snprintf(v, sizeof v, "%s", SY.reg[R_FLOOR] % 5 == 0 ? FLOORLINES[5] : FLOORLINES[(SY.reg[R_FLOOR] * 7) % 5]);
+    else if (!strcmp(key, "EN")) snprintf(v, sizeof v, "%s", ENEMIES[SY.en]);
+    else if (!strcmp(key, "EHP")) snprintf(v, sizeof v, "%d", SY.reg[R_EHP]);
+    else if (!strcmp(key, "HP")) snprintf(v, sizeof v, "%d", SY.reg[R_PHP]);
+    else if (!strcmp(key, "HPMAX")) snprintf(v, sizeof v, "%d", SY.reg[R_PMAX]);
+    else if (!strcmp(key, "MP")) snprintf(v, sizeof v, "%d", SY.reg[R_MP]);
+    else if (!strcmp(key, "POT")) snprintf(v, sizeof v, "%d", SY.reg[R_POT]);
+    else if (!strcmp(key, "MSG")) snprintf(v, sizeof v, "%s", SY.msg);
+    else if (!strcmp(key, "LOVE")) snprintf(v, sizeof v, "%d", SY.reg[R_LOVE] < 0 ? 0 : SY.reg[R_LOVE]);
+    else if (!strcmp(key, "MOVES")) snprintf(v, sizeof v, "%d", SY.reg[R_T]);
+    else if (!strcmp(key, "INV")) { snprintf(v, sizeof v, "YOU ARE CARRYING:%s%s%s%s", SY.vars & T_PEBBLE && !(SY.vars & T_SHOPPED) ? " A SHINY PEBBLE." : "",
+      SY.vars & T_LAMP ? " A LAMP." : "", SY.vars & T_KEY ? " A RUSTY KEY." : "", !(SY.vars & (T_PEBBLE | T_LAMP | T_KEY)) ? " NOTHING. STARS DON'T HAVE POCKETS." : ""); }
     for (char *p = v; *p && o < n - 1; p++) out[o++] = *p;
   }
   out[o] = 0;
@@ -354,38 +382,53 @@ const char *story_status(void) {
 }
 
 /* ---------------- running the script ---------------- */
-static int find_label(const char *l) { for (int i = 0; i < NSTEPS; i++) if (SCRIPT[i].op == O_LABEL && !strcmp(SCRIPT[i].s, l)) return i; return NSTEPS - 1; }
+static int find_label(const char *l) { for (int i = 0; i < NSC; i++) if (SC[i].op == O_LABEL && !strcmp(SC[i].s, l)) return i; return NSC - 1; }
 static void enter(int i);
 static void next_step(void) { enter(SY.step + 1); }
-static int after_play(int i) { i++; while (i < NSTEPS && SCRIPT[i].op == O_AT) i++; return i; }
+static int after_play(int i) { i++; while (i < NSC && SC[i].op == O_AT) i++; return i; }
 static bool opt_visible(const Step *o) { return (!o->a || (SY.vars & o->a)) && !(o->b && (SY.vars & o->b)); }
-static void checkpoint(int i) { STAT[STT_STORY_CH] = i; STAT[STT_STORY_FLAPS] = SY.vars; settings_save(); }
+static void checkpoint(int i) { if (GENRE != GN_STORY) return; STAT[STT_STORY_CH] = i; STAT[STT_STORY_FLAPS] = SY.vars; settings_save(); }
+static void finish_run(void) {
+  if (SY.over) return; SLOG("  [run over] genre=%d score=%d floor=%d xp=%d love=%d moves=%d\n", GENRE, SY.score, SY.reg[R_FLOOR], SY.reg[R_XP], SY.reg[R_LOVE], SY.reg[R_T]);
+  SY.over = true; if (GENRE == GN_QUEST) SY.score = SY.reg[R_FLOOR] * 100 + SY.reg[R_XP];
+  if (GENRE == GN_DATES) SY.score += maxf(0, SY.reg[R_LOVE]) * 100;
+  if (GENRE == GN_TEXT) SY.score += maxf(100, 1000 - SY.reg[R_T] * 10);
+  int g = G_FLAPPY + 8 + GENRE;   /* G_SHOOT .. G_ADVENTURE */
+  best_submit(g, SY.score); hist_push(g, SY.score); settings_save();
+}
+static void genre_start(int genre) {
+  memset(&SY, 0, sizeof SY); GENRE = genre; storyOn = true;
+  switch (genre) {
+    case GN_SHOOTER: SC = SHOOTER; NSC = sizeof SHOOTER / sizeof SHOOTER[0]; break;
+    case GN_RHYTHM: SC = RHYTHM; NSC = sizeof RHYTHM / sizeof RHYTHM[0]; break;
+    case GN_QUEST: SC = QUEST; NSC = sizeof QUEST / sizeof QUEST[0];
+      SY.reg[R_PMAX] = SY.reg[R_PHP] = MODE == 2 ? 5 : 10; SY.reg[R_MP] = 4; SY.reg[R_ATK] = 3; SY.reg[R_LV] = 1; SY.reg[R_POT] = MODE == 2 ? 0 : 2; break;
+    case GN_DATES: if (MODE == 1) { SC = DATE_PIPE; NSC = sizeof DATE_PIPE / sizeof DATE_PIPE[0]; } else if (MODE == 2) { SC = DATE_X; NSC = sizeof DATE_X / sizeof DATE_X[0]; } else { SC = DATE_COLUMN; NSC = sizeof DATE_COLUMN / sizeof DATE_COLUMN[0]; } break;
+    default: SC = TEXT; NSC = sizeof TEXT / sizeof TEXT[0]; break;
+  }
+  enter(0);
+}
 static void story_start(void) {
+  SC = SCRIPT; NSC = NSTEPS; GENRE = GN_STORY; storyOn = true;
   memset(&SY, 0, sizeof SY);
   int i = STAT[STT_STORY_CH];
-  if (i > 0 && i < NSTEPS && (SCRIPT[i].op == O_TITLE || SCRIPT[i].op == O_CHECK)) { SY.vars = STAT[STT_STORY_FLAPS]; for (int k = 0; k < i; k++) if (SCRIPT[k].op == O_TITLE) SY.part = SCRIPT[k].a; enter(i); }
+  if (i > 0 && i < NSC && (SC[i].op == O_TITLE || SC[i].op == O_CHECK)) { SY.vars = STAT[STT_STORY_FLAPS]; for (int k = 0; k < i; k++) if (SC[k].op == O_TITLE) SY.part = SC[k].a; enter(i); }
   else enter(0);
 }
-static float storyClock = 0;
-#ifdef PC_AUTOPILOT
-#define SLOG(...) fprintf(stderr, __VA_ARGS__)
-#else
-#define SLOG(...) ((void)0)
-#endif
 static void enter(int i) {
-  if (SCRIPT[SY.step].op == O_PLAY && SY.target) SLOG("  [play end] seg=%d carved=%d perfect=%d good=%d miss=%d deaths=%d\n", SY.seg, SY.carved, SY.pf, SY.gd, SY.ms, STAT[STT_STORY_DEATHS]);
+  if (SC[SY.step].op == O_PLAY && SY.target) SLOG("  [play end] seg=%d carved=%d perfect=%d good=%d miss=%d deaths=%d\n", SY.seg, SY.carved, SY.pf, SY.gd, SY.ms, STAT[STT_STORY_DEATHS]);
   for (int guard = 0; guard < 200; guard++) {   /* run instant steps until one that waits */
-    if (i >= NSTEPS) i = NSTEPS - 1;
-    SY.step = i; SY.t = 0; SY.typed = 0; const Step *s = &SCRIPT[i];
+    if (i >= NSC) i = NSC - 1;
+    SY.step = i; SY.t = 0; SY.typed = 0; const Step *s = &SC[i];
     if (s->op == O_TITLE) SLOG("TITLE %s   (at %.0f s)\n", s->s, storyClock); else if (s->op == O_PLAY) SLOG("  [play %d] flags=%d fb=%d\n", s->a, SY.flags, flag(FL_FB));
     else if (s->op == O_ENDING) SLOG("ENDING %d %s   (at %.0f s)\n", s->a, s->s, storyClock); else if (s->op == O_SAY || s->op == O_COL) SLOG("    say: %.60s\n", s->s);
     switch (s->op) {
       case O_TITLE: SY.part = s->a; SY.flags = 0; SY.art = ART_GAME; checkpoint(i); sfx(SFX_SWEEP); return;
       case O_SAY: case O_COL: fmt(s->s, SY.cur, sizeof SY.cur); SY.col = s->op == O_COL; log_push(SY.col, SY.cur); return;
-      case O_PLAY: SY.target = s->a; SY.seg = SY.check = SY.fired = 0; SY.segEnd = false; SY.pf = SY.gd = SY.ms = SY.combo = 0; memset(SY.b, 0, sizeof SY.b); reset(); return;
+      case O_PLAY: SY.reg[R_CR] = 0; SY.target = s->a; SY.seg = SY.check = SY.fired = 0; SY.segEnd = false; SY.pf = SY.gd = SY.ms = SY.combo = 0; memset(SY.b, 0, sizeof SY.b); reset(); return;
       case O_CHOICE: {
         fmt(s->s, SY.prompt, sizeof SY.prompt); SY.nopt = 0; SY.sel = 0; SY.idle = s->a;
-        for (int k = i + 1; k < NSTEPS && SCRIPT[k].op == O_OPT; k++) if (opt_visible(&SCRIPT[k]) && SY.nopt < 6) SY.opt[SY.nopt++] = k;
+        for (int k = i + 1; k < NSC && SC[k].op == O_OPT; k++) if (opt_visible(&SC[k]) && SY.nopt < 6) SY.opt[SY.nopt++] = k;
         log_push(0, SY.prompt); return; }
       case O_ENDING: SY.endId = s->a; SY.endT = 0; STAT[STT_STORY_DONE] |= 1 << s->a; STAT[STT_STORY_CH] = 0; STAT[STT_STORY_FLAPS] = 0; settings_save(); music(false); sfx(SFX_CLEAR); return;
       case O_EXIT: STORY_EXIT = s->a; return;
@@ -394,7 +437,39 @@ static void enter(int i) {
       case O_FLAG: SY.flags |= s->a; i++; continue;
       case O_UNFLAG: SY.flags &= ~s->a; i++; continue;
       case O_SCENE: SY.art = s->a; i++; continue;
-      case O_SETV: SY.vars |= s->a; i++; continue;
+      case O_SETV: SY.vars |= s->a; if (GENRE == GN_STORY) STAT[STT_GENRES] |= s->a & 31; i++; continue;
+      case O_IFV: i = (SY.vars & s->a) ? find_label(s->s) : i + 1; continue;
+      case O_IFZ: i = SY.reg[s->a] <= 0 ? find_label(s->s) : i + 1; continue;
+      case O_OVER: finish_run(); return;
+      case O_BONUS: SY.score += s->a; i++; continue;
+      case O_LOOT: { int r = irand(100); if (MODE == 2) r = 99;
+        if (r < 35) { SY.reg[R_POT]++; snprintf(SY.msg, sizeof SY.msg, "YOU FOUND A POTION! YOU HAVE %d.", SY.reg[R_POT]); }
+        else if (r < 55) { SY.reg[R_MP] += 2; snprintf(SY.msg, sizeof SY.msg, "YOU FOUND A GLOWING PEBBLE. +2 MP."); }
+        else snprintf(SY.msg, sizeof SY.msg, "NOTHING ON THIS FLOOR BUT COLUMNS. AND YOU. MOSTLY COLUMNS.");
+        i++; continue; }
+      case O_SPAWN: { int f = SY.reg[R_FLOOR]; bool boss = f % 5 == 0; SY.en = boss ? 5 : (f - 1) % 5;
+        float k = MODE == 1 ? 1.5f : 1; SY.reg[R_EMAX] = SY.reg[R_EHP] = (int)((4 + f * 2) * (boss ? 2 : 1) * k); SY.reg[R_EATK] = (int)((1 + f / 2) * (boss ? 1.5f : 1) * k);
+        i++; continue; }
+      case O_ACT: { int d = 0; SY.reg[R_CR] = 0;
+        if (s->a == 0) { d = SY.reg[R_ATK] + irand(3); SY.reg[R_EHP] -= d; snprintf(SY.msg, sizeof SY.msg, "STAR FLAPS INTO %s FOR %d DAMAGE.", ENEMIES[SY.en], d); }
+        else if (s->a == 1) { if (SY.reg[R_MP] < 2) snprintf(SY.msg, sizeof SY.msg, "NOT ENOUGH MP. STAR FLAPS SADLY.");
+          else { SY.reg[R_MP] -= 2; d = SY.reg[R_ATK] * 2 + 2 + irand(3); SY.reg[R_EHP] -= d; snprintf(SY.msg, sizeof SY.msg, "STAR CASTS SUPER FLAP! %d DAMAGE. IT'S A BIGGER FLAP.", d); } }
+        else if (s->a == 2) { if (SY.reg[R_POT] <= 0) snprintf(SY.msg, sizeof SY.msg, "NO POTIONS. STAR PATS ITS EMPTY POCKETS. STARS DON'T HAVE POCKETS.");
+          else { SY.reg[R_POT]--; int h = minf(6, SY.reg[R_PMAX] - SY.reg[R_PHP]); SY.reg[R_PHP] += h; snprintf(SY.msg, sizeof SY.msg, "STAR DRINKS A POTION. +%d HP.", h); } }
+        else { if (SY.en != 5 && irand(100) < 50) { SY.reg[R_CR] = 1; snprintf(SY.msg, sizeof SY.msg, "STAR GOT AWAY! ON TO THE NEXT FLOOR."); }
+          else snprintf(SY.msg, sizeof SY.msg, SY.en == 5 ? "YOU CAN'T RUN FROM THE COLUMN KING. NOBODY CAN." : "STAR TRIED TO RUN. THE COLUMN IS VERY TALL. IT SAW."); }
+        if (d) { sfx_n(SFX_BOOM, 1); st.shake = 6; } else sfx(SFX_CLICK);
+        i++; continue; }
+      case O_ENEMY: { int d = maxf(1, SY.reg[R_EATK] + irand(2) - 1); SY.reg[R_PHP] -= d; sfx(SFX_DROP); st.shake = 8;
+        static const char *HOW[4] = {"STANDS THERE AGGRESSIVELY", "LEANS ON YOU", "BLOCKS YOUR WHOLE PATH", "IS VERY TALL AT YOU"};
+        snprintf(SY.msg, sizeof SY.msg, "%s %s. %d DAMAGE.", ENEMIES[SY.en], HOW[irand(4)], d); i++; continue; }
+      case O_WIN: { int xp = (4 + SY.reg[R_FLOOR] * 2) * (SY.en == 5 ? 2 : 1); SY.reg[R_XP] += xp; char lv[80] = "";
+        while (SY.reg[R_XP] >= SY.reg[R_LV] * SY.reg[R_LV] * 10) { SY.reg[R_LV]++; SY.reg[R_PMAX] += 2; SY.reg[R_PHP] += 2; SY.reg[R_ATK] += 1; SY.reg[R_MP] += 2;
+          snprintf(lv, sizeof lv, " LEVEL UP! STAR IS LEVEL %d.", SY.reg[R_LV]); sfx(SFX_MILE); }
+        snprintf(SY.msg, sizeof SY.msg, "%s IS DEFEATED! +%d XP.%s", ENEMIES[SY.en], xp, lv); SY.score = SY.reg[R_FLOOR] * 100 + SY.reg[R_XP]; i++; continue; }
+      case O_FLIGHT: { if (SY.reg[R_CR] == 0) { SY.reg[R_LOVE] += 1; snprintf(SY.msg, sizeof SY.msg, "A PERFECT FLIGHT. YOUR DATE IS IMPRESSED."); }
+        else snprintf(SY.msg, sizeof SY.msg, "YOU BUMPED INTO %d THING%s ON THE WAY. YOUR DATE NOTICED.", SY.reg[R_CR], SY.reg[R_CR] > 1 ? "S" : "");
+        i++; continue; }
       case O_GOTO: i = find_label(s->s); continue;
       case O_SETN: SY.reg[s->a] = s->b; i++; continue;
       case O_ADDN: SY.reg[s->a] += s->b; i++; continue;
@@ -405,7 +480,7 @@ static void enter(int i) {
   }
 }
 static void fire_ats(void) {
-  for (int i = SY.step + 1; i < NSTEPS; i++) { const Step *s = &SCRIPT[i];
+  for (int i = SY.step + 1; i < NSC; i++) { const Step *s = &SC[i];
     if (s->op != O_AT) break;
     if (s->a <= SY.fired || s->a > SY.seg) continue;
     talk(s->s);
@@ -416,34 +491,44 @@ static void fire_ats(void) {
 /* the game calls these */
 static void story_pipe(Pipe *q) {
   int c = SY.check + st.made - 1;
-  if (flag(FL_SHOOT) && c >= 1 && c % 2 == 1) { q->solid = true; q->tri = false; }
+  if (flag(FL_SHOOT) && c >= 1 && (c % 2 == 1 || (GENRE == GN_SHOOTER && MODE == 1))) { q->solid = true; q->tri = false;
+    if (GENRE == GN_SHOOTER) { if (c % 10 == 9) { q->armor = 0x7FFF; q->boss = true; } else for (int r = 0; r < 15; r++) if (irand(100) < 22) q->armor |= (uint16_t)(1 << r); } }
   if (flag(FL_FB)) { q->tri = false; q->mover = false; }
   if (flag(FL_RHYTHM)) q->mover = false;
 }
 static void story_col(Pipe *p) {
-  (void)p; SY.seg++;
+  SY.seg++;
+  if (GENRE == GN_SHOOTER) { SY.score += 10; if (p->boss) { SY.score += 50; pop("BOSS DOWN +50", cINK(), &(Col){1, 0, .6f}, 4, 0); } }
   if (SY.seg % 10 == 0 && SY.seg < SY.target) SY.check = SY.seg;
   fire_ats();
-  if (SY.seg >= SY.target && !SY.segEnd) { SY.segEnd = true; st.mode = M_REWIND; wipe_start(&WIPE); sfx(SFX_CLEAR); }
+  if (SY.target && SY.seg >= SY.target && !SY.segEnd) { SY.segEnd = true; st.mode = M_REWIND; wipe_start(&WIPE); sfx(SFX_CLEAR); }
 }
-static void story_crash(void) { SLOG("  [crash] seg=%d y=%.0f carved=%d\n", SY.seg, st.y, SY.carved); stat_add(STT_STORY_DEATHS, 1); talk(QUIPS[SY.part][SY.quip++ % 4]); SY.combo = 0; }
+static void story_crash(void) {
+  if (GENRE == GN_QUEST) { SY.reg[R_PHP]--; if (SY.reg[R_PHP] <= 0) SY.dying = true; else { snprintf(SY.talk, sizeof SY.talk, "OUCH. -1 HP. %d LEFT.", SY.reg[R_PHP]); SY.talkT = 2.5f; } return; }
+  if (GENRE == GN_DATES) { SY.reg[R_CR]++; snprintf(SY.talk, sizeof SY.talk, "YOUR DATE SAW THAT."); SY.talkT = 2; return; }
+  if (GENRE == GN_TEXT) { SY.reg[R_T]++; snprintf(SY.talk, sizeof SY.talk, "YOU HIT A COLUMN. TRY AGAIN. (+1 MOVE)"); SY.talkT = 2; return; }
+  if (endless()) { SY.dying = true; return; }
+  SLOG("  [crash] seg=%d y=%.0f carved=%d\n", SY.seg, st.y, SY.carved); stat_add(STT_STORY_DEATHS, 1); talk(QUIPS[SY.part][SY.quip++ % 4]); SY.combo = 0; }
+static void story_flap_fire(void) { for (int i = 0; i < 8; i++) if (!SY.b[i].on) { SY.b[i].on = true; SY.b[i].x = BIRD_X + R; SY.b[i].y = st.y; SY.b[i].vy = 0; sfx(SFX_SHOOT); break; } }
 static void story_flap(void) {
   if (st.mode != M_PLAY) return;
-  if (flag(FL_SHOOT)) for (int i = 0; i < 8; i++) if (!SY.b[i].on) { SY.b[i].on = true; SY.b[i].x = BIRD_X + R; SY.b[i].y = st.y; sfx(SFX_SHOOT); break; }
+  if (flag(FL_SHOOT)) { int n = GENRE == GN_SHOOTER && st.ff > 0 ? 3 : 1; for (int k = 0; k < n; k++) for (int i = 0; i < 8; i++) if (!SY.b[i].on) {
+      SY.b[i].on = true; SY.b[i].x = BIRD_X + R; SY.b[i].y = st.y; SY.b[i].vy = n > 1 ? (k - 1) * 160.f : 0; break; } sfx(SFX_SHOOT); }
   if (flag(FL_RHYTHM)) {
-    float P = .5f, ph = fmodf(SY.beat, P), d = minf(ph, P - ph);
-    if (d < .075f) { SY.pf++; SY.combo++; SY.judge = "PERFECT"; } else if (d < .15f) { SY.gd++; SY.combo++; SY.judge = "GOOD"; } else { SY.ms++; SY.combo = 0; SY.judge = "MISS"; }
+    float P = beatP(), ph = fmodf(SY.beat, P), d = minf(ph, P - ph); int mult = 1 + minf(3, SY.combo / 10);
+    if (d < .075f) { SY.pf++; SY.combo++; SY.judge = "PERFECT"; SY.score += 3 * mult; } else if (d < .15f) { SY.gd++; SY.combo++; SY.judge = "GOOD"; SY.score += mult; } else { SY.ms++; SY.combo = 0; SY.judge = "MISS"; }
     if (SY.combo > SY.bestCombo) SY.bestCombo = SY.combo;
     SY.judgeT = .5f;
   }
 }
 /* bullets fly right and knock cells out of the first column they meet (and the cells above and below) */
 static void bullets_step(float dt) {
-  for (int i = 0; i < 8; i++) { Bullet *b = &SY.b[i]; if (!b->on) continue; b->x += 900 * dt;
-    if (b->x > VW + 20) { b->on = false; continue; }
+  for (int i = 0; i < 8; i++) { Bullet *b = &SY.b[i]; if (!b->on) continue; b->x += 900 * dt; b->y += b->vy * dt;
+    if (b->x > VW + 20 || b->y < -20 || b->y > VH + 20) { b->on = false; continue; }
     for (int k = 0; k < st.np; k++) { Pipe *p = &st.p[k]; if (p->gate || b->x < p->x || b->x > p->x + 2 * CELL) continue;
       int r = (int)(b->y / CELL); if (r < 0 || r >= (int)(VH / CELL) || !cell_solid(p, r)) continue;
-      { int lo = fmodf(b->y, CELL) < CELL / 2 ? r - 2 : r - 1; for (int d = lo; d < lo + 4; d++) if (d >= 0 && d < 15) p->holes |= (uint16_t)(1 << d); }
+      if (p->armor >> r & 1) { p->armor &= (uint16_t)~(1 << r); b->on = false; sfx(SFX_CLICK); p->flash = .15f; p->flashC = cINK(); break; }   /* armor takes a hit first */
+      { int lo = fmodf(b->y, CELL) < CELL / 2 ? r - 2 : r - 1; for (int d = lo; d < lo + 4; d++) if (d >= 0 && d < 15 && !(p->armor >> d & 1)) { if (!(p->holes >> d & 1)) SY.score += GENRE == GN_SHOOTER; p->holes |= (uint16_t)(1 << d); } }
       b->on = false; SY.carved++; sfx_n(SFX_BOOM, 0); st.shake = maxf(st.shake, 3);
       for (int j = 0; j < 8; j++) { float a = frand() * 6.283f, sp = 80 + frand() * 200; sparks_add(&SP, p->x + CELL, r * CELL + CELL / 2, cosf(a) * sp, sinf(a) * sp, 12 + frand() * 12, .4f); }
       break; }
@@ -460,7 +545,7 @@ static void auto_fly(void) {
 }
 #endif
 static void story_update(const Input *in, float dt) {
-  const Step *s = &SCRIPT[SY.step]; SY.t += dt; storyClock += dt;
+  const Step *s = &SC[SY.step]; SY.t += dt; storyClock += dt;
   if (SY.talkT > 0) SY.talkT -= dt;
   if (SY.judgeT > 0) SY.judgeT -= dt;
   bool press = (in->down & (K_A | K_X | K_UP)) || (in->touchDown && in->ty < 212);
@@ -489,13 +574,18 @@ static void story_update(const Input *in, float dt) {
 #ifdef PC_AUTOPILOT
       if (SY.t > .4f && test_pick() != 9) { go = test_pick(); pickAt++; if (go >= SY.nopt) go = SY.nopt - 1; }
 #endif
-      if (go >= 0) { const Step *o = &SCRIPT[SY.opt[go]]; SLOG("  [choice] %s -> %s (love=%d hp=%d vars=%d)\n", SY.prompt, o->s, SY.reg[R_LOVE], SY.reg[R_HP], SY.vars); char b[64]; fmt(o->s, b, sizeof b); log_push(1, b); sfx(SFX_SELECT); enter(find_label(o->s2)); return; }
+      if (go >= 0) { const Step *o = &SC[SY.opt[go]]; SLOG("  [choice] %s -> %s (love=%d hp=%d vars=%d)\n", SY.prompt, o->s, SY.reg[R_LOVE], SY.reg[R_HP], SY.vars); char b[64]; fmt(o->s, b, sizeof b); log_push(1, b); sfx(SFX_SELECT); enter(find_label(o->s2)); return; }
       if (SY.idle && SY.t > 30) { SLOG("  [idle timeout]\n"); enter(find_label(s->s2)); return; }
       return; }
     case O_PLAY: {
       if (SY.segEnd) { step(dt); if (!wipe_active(&WIPE)) enter(after_play(SY.step)); return; }
-      if (flag(FL_RHYTHM) && st.mode == M_PLAY) { float P = .5f; int b0 = (int)(SY.beat / P); SY.beat += dt; if ((int)(SY.beat / P) != b0) sfx_n(SFX_BLIP, ((int)(SY.beat / P)) % 4 ? 0 : 1); }
-      if (st.mode == M_OVER) { if (st.dead > 1.1f && !wipe_active(&WIPE)) { rewind_(); SY.seg = SY.check; memset(SY.b, 0, sizeof SY.b); } }
+      if (flag(FL_RHYTHM) && st.mode == M_PLAY) { float P = beatP(); int b0 = (int)(SY.beat / P); SY.beat += dt; int b1 = (int)(SY.beat / P);
+        if (b1 != b0) { if (GENRE == GN_RHYTHM) { static const int MEL[3][8] = {{0, 1, 2, 1, 0, 2, 3, 2}, {0, 2, 1, 3, 0, 2, 3, 1}, {3, 2, 1, 0, 1, 2, 3, 3}}; sfx_n(SFX_TONE, MEL[MODE % 3][b1 % 8]); }
+          else sfx_n(SFX_BLIP, b1 % 4 ? 0 : 1); } }
+      if (GENRE == GN_SHOOTER && MODE == 2 && st.mode == M_PLAY) { SY.fireT -= dt; if (SY.fireT <= 0) { SY.fireT = .2f; story_flap_fire(); } }
+      if (st.mode == M_OVER) {
+        if (SY.dying && st.dead > 1.1f) { SY.dying = false; if (GENRE == GN_QUEST) { enter(find_label("q_dead")); return; } finish_run(); return; }
+        if (!SY.over && st.dead > 1.1f && !wipe_active(&WIPE)) { rewind_(); SY.seg = SY.check; memset(SY.b, 0, sizeof SY.b); } }
 #ifdef PC_AUTOPILOT
       if (st.mode == M_READY && !wipe_active(&WIPE)) { flap(); SY.beat = 0; }
       if (st.mode == M_PLAY) auto_fly();
@@ -503,7 +593,7 @@ static void story_update(const Input *in, float dt) {
 #endif
       if (press && st.mode != M_OVER) { if (st.mode == M_READY) SY.beat = 0; flap(); }
       if (st.mode == M_PLAY) bullets_step(dt);
-      step(dt);
+      step(dt * speedK());
       return; }
     case O_ENDING:
 #ifdef PC_AUTOPILOT
@@ -534,9 +624,9 @@ static void say_box(const char *text, int shown, const char *who, bool done) {
   char L[5][64]; int n = wrap(vis, 34, L, 5);
   float h = 60 + maxf(2, n) * 46, y0 = VH - h - 16;
   pen_depth(Z_WIPE - .1f, 0); fill_rrect(40, y0, VW - 80, h, 30, ink);
-  float lw = text_width(who) * 3 + 40; fill_rrect(70, y0 - 22, lw, 44, 22, SY.col ? bg : pk); text_c(who, 70 + lw / 2, y0, 3, ink, NULL);
+  Col tag = SY.col ? bg : pk; float lw = text_width(who) * 3 + 40; fill_rrect(70, y0 - 22, lw, 44, 22, tag); text_c(who, 70 + lw / 2, y0, 3, on(tag), NULL);
   for (int i = 0; i < n; i++) text_at(L[i], 80, y0 + 34 + i * 46, 4, bg);
-  if (done && fmodf(SY.t * 2, 1) < .6f) shape(&MESH_TRI, VW - 90, y0 + h - 30, 26, (float)M_PI / 2, pk, false, 0);
+  if (done && fmodf(SY.t * 2, 1) < .6f) shape(&MESH_TRI, VW - 90, y0 + h - 30, 26, (float)M_PI / 2, rd(pk, ink), false, 0);
 }
 static void banner(const char *text, bool low) {
   Col ink = cINK(), bg = cBG(); char L[3][64]; int n = wrap(text, 50, L, 3);
@@ -557,15 +647,25 @@ static void draw_art(void) {
       pen_depth(Z_BACK, 0); for (int i = 0; i < 25; i++) fill_rect(i * 40, 330, 36, 4, tint(.6f));
       draw_column_portrait(700, 250, 46, bg, false);
       shape(&MESH_STAR, 280, 260, 90, sinf(SY.t * 3) * .2f, pk, false, 0);
-      pen_depth(Z_MID, 0); fill_rrect(560, 40, 300, 60, 14, bg); text_at("COLUMN  LV 99", 576, 50, 2.4f, ink);
-      fill_rect(576, 76, 268, 14, tint(.6f)); fill_rect(576, 76, 268 * maxf(0, SY.reg[R_HP]) / 3, 14, rgb(C_RED));
-      fill_rrect(140, 40, 300, 60, 14, bg); text_at("STAR  LV 1", 156, 50, 2.4f, ink); fill_rect(156, 76, 268, 14, rgb(C_GREEN));
+      { bool q = GENRE == GN_QUEST; char nm[40], me[24];
+        snprintf(nm, sizeof nm, "%s", q ? ENEMIES[SY.en] : "COLUMN  LV 99"); snprintf(me, sizeof me, "STAR  LV %d", q ? SY.reg[R_LV] : 1);
+        float eh = q ? (float)maxf(0, SY.reg[R_EHP]) / maxf(1, SY.reg[R_EMAX]) : maxf(0, SY.reg[R_HP]) / 3.f, ph = q ? (float)maxf(0, SY.reg[R_PHP]) / maxf(1, SY.reg[R_PMAX]) : 1;
+        pen_depth(Z_MID, 0); fill_rrect(560, 40, 300, 60, 14, bg); text_at(nm, 576, 50, minf(2.4f, 268.f / text_width(nm)), ink);
+        fill_rect(576, 76, 268, 14, tint(.6f)); fill_rect(576, 76, 268 * eh, 14, rgb(C_RED));
+        fill_rrect(140, 40, 300, 60, 14, bg); text_at(me, 156, 50, 2.4f, ink); fill_rect(156, 76, 268, 14, tint(.6f)); fill_rect(156, 76, 268 * ph, 14, rgb(C_GREEN));
+        if (q) { char b2[40]; snprintf(b2, sizeof b2, "MP %d  POTIONS %d  FLOOR %d", SY.reg[R_MP], SY.reg[R_POT], SY.reg[R_FLOOR]); text_at(b2, 156, 110, 2, bg); } }
       break; }
     case ART_DATE: {
       pen_depth(Z_FAR + .2f, 0); fill_rect(-300, -300, VW + 600, VH + 600, pk);
       for (int i = 0; i < 12; i++) { pen_depth(Z_BACK, 0); heart(fmodf(i * 173.f + SY.t * 20, VW + 100) - 50, 60 + (i * 89) % 300, 40, rgb(0xFF66BB)); }
-      pen_depth(Z_MID, 0); draw_column_portrait(VW / 2, 230, 44, rgb(0), SY.reg[R_LOVE] > 0);
-      for (int i = 0; i < 4; i++) heart(VW - 190 + i * 44, 50, 34, i < SY.reg[R_LOVE] ? rgb(C_RED) : rgb(0xFF99D0));
+      pen_depth(Z_MID, 0);
+      if (GENRE == GN_DATES && MODE == 1) { float x = VW / 2, y = 230;   /* PIPE: green, with a cap */
+        fill_rect(x - 50, y - 120, 100, 280, rgb(0x543847)); fill_rect(x - 46, y - 120, 92, 280, rgb(0x73BF2E)); fill_rect(x - 36, y - 120, 14, 280, rgb(0x9CE659));
+        fill_rect(x - 66, y - 150, 132, 50, rgb(0x543847)); fill_rect(x - 62, y - 146, 124, 42, rgb(0x73BF2E));
+        if (SY.reg[R_LOVE] > 0) { fill_circle(x - 26, y - 60, 10, rgb(0xFF66BB)); fill_circle(x + 26, y - 60, 10, rgb(0xFF66BB)); } }
+      else if (GENRE == GN_DATES && MODE == 2) { shape(&MESH_X, VW / 2, 220, 260, sinf(SY.t * 2) * .05f, rgb(0), false, 0); if (SY.reg[R_LOVE] > 0) { fill_circle(VW / 2 - 40, 200, 12, rgb(0xFF66BB)); fill_circle(VW / 2 + 40, 200, 12, rgb(0xFF66BB)); } }
+      else draw_column_portrait(VW / 2, 230, 44, rgb(0), SY.reg[R_LOVE] > 0);
+      { int full = GENRE == GN_DATES ? 9 : 4; for (int i = 0; i < full; i++) heart(VW - 60 - (full - 1 - i) * 44, 50, 34, i < SY.reg[R_LOVE] ? rgb(C_RED) : rgb(0xFF99D0)); }
       break; }
     case ART_TEXT:
       pen_depth(Z_FAR + .2f, 0); fill_rect(-300, -300, VW + 600, VH + 600, rgb(0));
@@ -638,7 +738,7 @@ static void draw_fb(void) {
   wipe_draw(&WIPE, CELL, PAD, 7, 0, 0);
 }
 static void story_top(void) {
-  const Step *s = &SCRIPT[SY.step]; Col ink = cINK(), bg = cBG(), pk = cPINK(); char b[200];
+  const Step *s = &SC[SY.step]; Col ink = cINK(), bg = cBG(), pk = cPINK(); char b[200];
   if (s->op == O_PLAY) {
     pen_depth(Z_MID, 0); for (int i = 0; i < 8; i++) if (SY.b[i].on) fill_rrect(SY.b[i].x - 10, SY.b[i].y - 5, 20, 10, 4, pk);
     if (flag(FL_RHYTHM) && st.mode == M_PLAY) {   /* a ring closes on you each beat */
@@ -652,7 +752,7 @@ static void story_top(void) {
   if (s->op == O_TITLE) {
     float k = minf(1, SY.t / .3f);
     pen_depth(Z_WIPE - .12f, 0); fill_rect(-300, -300, VW + 600, VH + 600, ink);
-    text_c(SY.part == 7 ? "THE END" : SY.part ? "PART" : "FLAPPY PHILLY: THE STORY", VW / 2, 220, 5 * k, pk, NULL);
+    text_c(GENRE ? GAMES[G_SHOOT + GENRE - 1]->title : SY.part == 7 ? "THE END" : SY.part ? "PART" : "FLAPPY PHILLY: THE STORY", VW / 2, 220, 5 * k, rd(pk, ink), NULL);
     text_c(s->s, VW / 2, 320, minf(9, 900.f / text_width(s->s)) * k, bg, NULL);
     return;
   }
@@ -673,15 +773,22 @@ static void story_top(void) {
   else if (s->op == O_CHOICE) say_box(SY.prompt, 200, "FLAPPY PHILLY", false);
 }
 static void story_bottom(void) {
-  const Step *s = &SCRIPT[SY.step]; Col ink = cINK(), bg = cBG(), pk = cPINK(); char b[64];
+  const Step *s = &SC[SY.step]; Col ink = cINK(), bg = cBG(), pk = cPINK(); char b[64];
+  if (endless()) {   /* the arcade genres use the score card */
+    int g = G_SHOOT + GENRE - 1;
+    if (GENRE == GN_RHYTHM) snprintf(b, sizeof b, st.mode == M_READY ? "READY" : "COMBO %d  X%d", SY.combo, 1 + (int)minf(3, SY.combo / 10));
+    else snprintf(b, sizeof b, st.mode == M_READY ? "READY" : "COLUMN %d", SY.seg);
+    score_card(GAMES[g]->title, SY.score, BEST[g], st.mode == M_OVER ? "GAME OVER" : b, GENRE == GN_RHYTHM ? "FLAP WHEN THE RING CLOSES" : MODE == 2 ? "A: FLAP. THE SHOOTING IS AUTOMATIC" : "A: FLAP AND SHOOT. PINK CELLS ARE ARMOR");
+    return;
+  }
   fill_rect(0, 0, BOT_W, BOT_H, bg); fill_rect(0, 0, BOT_W, 30, ink);
-  text_at("STORY", 10, 8, 2, bg); text_at(PART_NAME[SY.part], 80, 11, 1, pk);
-  if (s->op == O_PLAY) { snprintf(b, sizeof b, "%d/%d", SY.seg, SY.target); text_at(b, 276 - text_width(b), 11, 1, bg); }
+  text_at(GENRE ? GAMES[G_SHOOT + GENRE - 1]->title : "STORY", 10, 8, 2, bg); if (!GENRE) text_at(PART_NAME[SY.part], 80, 11, 1, rd(pk, ink));
+  if (s->op == O_PLAY && SY.target) { snprintf(b, sizeof b, "%d/%d", SY.seg, SY.target); text_at(b, 276 - text_width(b), 11, 1, bg); }
   if (s->op == O_CHOICE) {
     float h = minf(40, 168.f / SY.nopt);
-    for (int k = 0; k < SY.nopt; k++) { float y = 40 + k * h; bool sel = k == SY.sel; char t[64]; fmt(SCRIPT[SY.opt[k]].s, t, sizeof t);
+    for (int k = 0; k < SY.nopt; k++) { float y = 40 + k * h; bool sel = k == SY.sel; char t[64]; fmt(SC[SY.opt[k]].s, t, sizeof t);
       if (sel) fill_rrect(8, y, 304, h - 4, 10, pk); else stroke_rrect(9, y + 1, 302, h - 6, 10, 2, ink);
-      text_c(t, BOT_W / 2, y + (h - 4) / 2, minf(2, 280.f / text_width(t)), ink, NULL); }
+      text_c(t, BOT_W / 2, y + (h - 4) / 2, minf(2, 280.f / text_width(t)), sel ? on(pk) : ink, NULL); }
     footer("CHOOSE", NULL); return;
   }
   if (s->op == O_ENDING) { fill_rect(0, 30, BOT_W, BOT_H, rgb(0)); text_c("THE END", BOT_W / 2, 120, 4, rgb(0xFFFFFF), NULL); return; }
@@ -692,8 +799,8 @@ static void story_bottom(void) {
     int n = wrap(vis, 40, L, 5); if (!n) { n = 1; L[0][0] = 0; }
     float hh = 8 + n * 11; y -= hh + 4; if (y < 34) break;
     bool col = g->who == 1; float x = col ? 60 : 8, w = 252; bool last = m == SY.nlog - 1;
-    fill_rrect(x, y, w, hh, 7, col ? pk : (last ? ink : tint(.2f)));
-    for (int i = 0; i < n; i++) text_at(L[i], x + 6, y + 5 + i * 11, 1, col ? ink : last ? bg : ink);
+    Col fc = col ? pk : (last ? ink : tint(.2f)); fill_rrect(x, y, w, hh, 7, fc);
+    for (int i = 0; i < n; i++) text_at(L[i], x + 6, y + 5 + i * 11, 1, on(fc));
   }
   fill_rect(0, 216, BOT_W, 24, ink);
   const char *hint = s->op == O_PLAY ? (flag(FL_SHOOT) ? "A: FLAP (AND SHOOT)" : flag(FL_RHYTHM) ? "A: FLAP ON THE BEAT" : "A: FLAP   START: PAUSE") : "A: NEXT";

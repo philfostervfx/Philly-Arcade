@@ -67,6 +67,7 @@ void sparks_draw(const Sparks *p) {
       case 3: pen_save(); pen_translate(s->x, s->y); pen_rotate(s->ang); fill_rrect(-sz * .36f, -sz * .36f, sz * .72f, sz * .72f, sz * .16f, c); pen_restore(); break;
       case 4: shape(&MESH_TRI, s->x, s->y, sz * .8f, s->ang, c, false, 0); break;
       case 5: shape(&MESH_BOLT, s->x, s->y, sz * .8f, s->ang, c, false, 0); break;
+      case 7: { static const Mesh *M[4] = {&MESH_STAR, &MESH_X, &MESH_TRI, &MESH_BOLT}; Col cc[3] = {cPINK(), cBLUE(), cINK()}; shape(M[i % 4], s->x, s->y, sz * .8f, s->ang, cc[i % 3], false, 0); break; }
       default: shape(&MESH_STAR, s->x, s->y, sz * .8f, s->ang, c, false, 0); break;
     }
   }
@@ -94,7 +95,7 @@ void pops_draw(const Pops *p) {
     float half = (W / 2 + pad) * u * s, hh = (3.5f + pad) * u * s;
     float x = clampf(o->x, half + 8, VW - half - 8), y = clampf(o->y - k * 50, hh + 8, VH - hh - 8);
     pen_depth(Z_POP + i * .02f, .12f);
-    pen_save(); pen_translate(x, y); pen_scale(s * u, s * u); text_c(o->text, 0, 0, 1, o->col, o->hasBg ? &o->bg : NULL); pen_restore();
+    pen_save(); pen_translate(x, y); pen_scale(s * u, s * u); text_c(o->text, 0, 0, 1, o->hasBg ? o->col : rd(o->col, cBG()), o->hasBg ? &o->bg : NULL); pen_restore();
   }
 }
 
@@ -139,8 +140,8 @@ static void round_btn(float x, float y, const char *l, Col c, Col t) { fill_circ
 void footer(const char *a, const char *b) {
   Col ink = cINK(), bg = cBG(); bool sw = SET[S_SWAP];
   fill_rect(0, 216, BOT_W, 24, ink);
-  if (b && *b) { round_btn(18, 228, sw ? "A" : "B", bg, ink); text_at(b, 30, 225, 1, bg); }
-  if (a && *a) { float ax = BOT_W - 18 - text_width(a); round_btn(ax - 12, 228, sw ? "B" : "A", cPINK(), ink); text_at(a, ax, 225, 1, bg); }
+  if (b && *b) { round_btn(18, 228, sw ? "A" : "B", bg, on(bg)); text_at(b, 30, 225, 1, bg); }
+  if (a && *a) { float ax = BOT_W - 18 - text_width(a); round_btn(ax - 12, 228, sw ? "B" : "A", rd(cPINK(), ink), on(rd(cPINK(), ink))); text_at(a, ax, 225, 1, bg); }
 }
 int footer_hit(const Input *in) {
   if (!in->touchDown || in->ty < 212) return 0;
@@ -158,6 +159,11 @@ void game_icon(int g, float x, float y, float s, Col fg) {
   case G_ASTRO: shape(&MESH_STAR, x + u * .6f, y - u * .5f, s * .5f, .4f, fg, false, 0); shape(&MESH_TRI, x - u, y + u, u * 1.2f, -.7f, fg, false, 0); break;
   case G_BLOCKS: { static const int p[4][2] = {{-1, 0}, {0, 0}, {1, 0}, {0, -1}}; for (int k = 0; k < 4; k++) fill_rrect(x + p[k][0] * u - u / 2 + 1, y + p[k][1] * u + 1, u - 2, u - 2, u * .25f, fg); } break;
   case G_RUNNER: shape(&MESH_STAR, x - u * .6f, y - u * .6f, u * 1.6f, -.4f, fg, false, 0); shape(&MESH_X, x + u, y + u * .7f, u * 1.1f, 0, fg, false, 0); fill_rect(x - s * .45f, y + u * 1.4f, s * .9f, u * .35f, fg); break;
-  default: for (int k = 0; k < 4; k++) fill_rrect(x - u * 1.5f + (k % 2) * u * 1.6f, y - u * 1.5f + (k / 2) * u * 1.6f, u * 1.4f, u * 1.4f, u * .35f, fg); break;
+  case G_SIMON: for (int k = 0; k < 4; k++) fill_rrect(x - u * 1.5f + (k % 2) * u * 1.6f, y - u * 1.5f + (k / 2) * u * 1.6f, u * 1.4f, u * 1.4f, u * .35f, fg); break;
+  case G_SHOOT: shape(&MESH_TRI, x - u, y, u * 1.8f, 0, fg, false, 0); for (int k = 0; k < 3; k++) fill_rrect(x + u * .3f + k * u * .8f, y - u * .2f, u * .5f, u * .4f, u * .15f, fg); break;
+  case G_RHYTHMG: stroke_rrect(x - u * 1.6f, y - u * 1.6f, u * 3.2f, u * 3.2f, u * 1.6f, u * .35f, fg); shape(&MESH_STAR, x, y, u * 1.6f, 0, fg, false, 0); break;
+  case G_QUEST: shape(&MESH_STAR, x - u * .8f, y + u * .4f, u * 1.8f, 0, fg, false, 0); fill_rect(x + u * .6f, y - u * 1.8f, u * .35f, u * 2.6f, fg); fill_rect(x + u * .2f, y + u * .2f, u * 1.15f, u * .3f, fg); break;
+  case G_DATES: fill_circle(x - u * .6f, y - u * .4f, u * .9f, fg); fill_circle(x + u * .6f, y - u * .4f, u * .9f, fg); shape(&MESH_TRI, x, y + u * .5f, u * 2, (float)M_PI / 2, fg, false, 0); break;
+  default: text_c(">_", x, y, s / 14, fg, NULL); break;
   }
 }

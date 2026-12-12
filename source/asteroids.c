@@ -25,6 +25,7 @@ static const float RAD[4] = {0, 24, 44, 72};
 static const int PTS[4] = {0, 100, 50, 20};
 
 static void add_rock(float x, float y, int size, bool boss) {
+  if (size < 1) return;
   for (int i = 0; i < MAXR; i++) if (!st.r[i].alive) { Rock *k = &st.r[i];
     float a = frand() * 6.283f, sp = (50 + frand() * 70) * (1 + (3 - size) * .35f) * (1 + st.wave * .04f);
     k->x = x; k->y = y; k->vx = cosf(a) * sp; k->vy = sinf(a) * sp; k->ang = frand() * 6; k->spin = (frand() - .5f) * 2;
@@ -58,8 +59,10 @@ static void break_rock(Rock *k, bool byBullet) {
   sfx_n(SFX_BOOM, 3 - k->size); burst(&SP, k->x, k->y, k->boss ? 26 : 6 + k->size * 3, 100, 300, .5f, 12 + k->size * 2); st.shake = maxf(st.shake, k->size * 2.f);
   if (k->boss) pops_add(&PO, "BOSS DOWN!", k->x, k->y - 80, rgb(C_YEL), &(Col){1, 0, .6f}, 6, 0);
   if (k->size == 3 && !st.hasPu && frand() < .22f) { st.hasPu = true; st.puKind = irand(PK_COUNT); st.pux = k->x; st.puy = k->y; st.puT = 8; }
+  /* copy first: the first piece can reuse this rock's slot */
+  float x = k->x, y = k->y; int size = k->size, pieces = k->boss ? 4 : 2;
   k->alive = false;
-  if (k->size > 1) for (int i = 0; i < (k->boss ? 4 : 2); i++) add_rock(k->x, k->y, k->size - 1, false);
+  if (size > 1) for (int i = 0; i < pieces; i++) add_rock(x, y, size - 1, false);
   best_submit(G_ASTRO, st.score);
 }
 static void grab_pu(void) {

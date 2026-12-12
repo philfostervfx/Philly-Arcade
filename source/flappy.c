@@ -45,7 +45,7 @@ typedef struct { int kind; float y; } Choice;
 typedef struct {
   float x; int row; bool gate; int flip; bool mover, flipped, tri; int kind; bool hasChoice; Choice choice[2];
   bool got, passed, closeDone; int dir; float tick, minRoom;
-  bool solid; uint16_t holes;                               /* story: a column with no gap, and the cells you've shot out */
+  bool solid, boss; uint16_t holes, armor;                               /* story: a column with no gap, and the cells you've shot out */
   float flash; Col flashC;                                  /* the column lights up as you clear it */
 } Pipe;
 #define MAXP 10
@@ -73,7 +73,8 @@ static void reset(void) {
   memset(&st, 0, sizeof st); st.mode = M_READY; st.y = VH * .45f; st.spin = SPIN; st.mult = 1; st.grav = 1; st.gateAt = -1;
   sparks_clear(&SP); pops_clear(&PO); nfx = 0; stqN = 0;
 }
-static void start(void) { reset(); WIPE.t = -1; if (story()) story_start(); }
+static bool storyOn;
+static void start(void) { reset(); WIPE.t = -1; storyOn = MODE == 3; if (storyOn) story_start(); }
 
 static int pick(int not) {
   int tot = 0; for (int k = 0; k < PK_COUNT; k++) if (k != not) tot += PK_W[k];
@@ -253,16 +254,16 @@ static int wipe_e(float e, float order) {         /* 0 = hidden, 1 = solid, 2 = 
   if (e <= o) return 0;
   return e < o + .3f ? 2 : 1;
 }
-static uint16_t curHoles = 0;   /* cells shot out of the column being drawn */
+static uint16_t curHoles = 0, curArmor = 0;   /* cells shot out of the column being drawn */
 static void draw_stack(float x, float y0, float y1, Col col, float e, bool fromTop) {
   float span = maxf(CELL, y1 - y0), s = CELL - PAD;
   for (float y = y0; y + CELL <= y1 + .5f; y += CELL) for (int c = 0; c < 2; c++) {
     float cx = x + c * CELL + PAD / 2, cy = y + PAD / 2;
     if (cx < 0 || cx + s > VW) continue;
-    if (curHoles >> (int)(y / CELL + .5f) & 1) continue;
+    int row = (int)(y / CELL + .5f); if (curHoles >> row & 1) continue;
     int w = wipe_e(e, fromTop ? (y - y0) / span : (y1 - y - CELL) / span);
     if (!w) continue;
-    pixel_cube(cx, cy, s, 7, col, w == 2 || outl(cx + s / 2, cy + s / 2));
+    pixel_cube(cx, cy, s, 7, curArmor >> row & 1 ? cPINK() : col, w == 2 || outl(cx + s / 2, cy + s / 2));
   }
 }
 static void tri_at(float x, float y, float s, float rot, Col c) {
@@ -365,10 +366,10 @@ static void draw_top(void) {
     }
     float e = edge(p->x + CELL); if (e <= 0) continue;
     Col pc = p->flash > 0 && fmodf(p->flash * 14, 2) < 1.3f ? p->flashC : ink;
-    curHoles = p->holes;
+    curHoles = p->holes; curArmor = p->armor;
     if (p->solid) draw_stack(p->x, 0, VH, pc, e, true);
     else { draw_stack(p->x, 0, top, pc, e, true); draw_stack(p->x, top + GAP, VH, pc, e, false); }
-    curHoles = 0;
+    curHoles = 0; curArmor = 0;
     if (p->tri && !p->got) {
       float s = 44 + sinf(st.t * 6) * 3; int w = wipe_e(e, 1);
       pen_depth(Z_MID, .16f);
@@ -423,7 +424,7 @@ static void draw_bottom(void) {
     const Stamp *s = &STQ[0]; float a = s->age, k = a < .09f ? 1.35f - .35f * (a / .09f) : 1, u = minf(2.4f, 260.f / text_width(s->t));
     float w = text_width(s->t) * u + 28, h = 7 * u + 14;
     pen_save(); pen_translate(BOT_W / 2, 218); pen_rotate(-.05f); pen_scale(k, k);
-    fill_rrect(-w / 2 - 3, -h / 2 - 3, w + 6, h + 6, h / 2 + 3, bg); fill_rrect(-w / 2, -h / 2, w, h, h / 2, s->bg); text_c(s->t, 0, 0, u, s->fg, NULL); pen_restore();
+    fill_rrect(-w / 2 - 3, -h / 2 - 3, w + 6, h + 6, h / 2 + 3, bg); fill_rrect(-w / 2, -h / 2, w, h, h / 2, s->bg); text_c(s->t, 0, 0, u, rd(s->fg, s->bg), NULL); pen_restore();
   } else { text_c(msg, BOT_W / 2, 212, minf(2, 300.f / text_width(msg)), bg, NULL); text_c(sub, BOT_W / 2, 230, 1, bg, NULL); }
 }
 static float shake(void) { return st.shake; }
@@ -433,4 +434,16 @@ static void camera(float t, float *yaw, float *pitch) { (void)t; (void)pitch; (v
 static int score_(void) { return st.score; }
 static bool over_(void) { return !story() && st.mode == M_OVER; }
 #include "flappy_story.h"
+/* the genre games: Flappy's engine with the story engine driving it */
+static void gstart(int g) { reset(); WIPE.t = -1; genre_start(g); }
+static void st_shoot(void) { gstart(GN_SHOOTER); } static void st_rhythm(void) { gstart(GN_RHYTHM); } static void st_quest(void) { gstart(GN_QUEST); }
+static void st_dates(void) { gstart(GN_DATES); } static void st_text(void) { gstart(GN_TEXT); }
+static int g_score(void) { return SY.score; }
+static bool g_over(void) { return SY.over; }
+static bool g_running(void) { return !SY.over; }
+const GameDef GAME_SHOOT = {"PHILLY SHOOTER", G_SHOOT, st_shoot, update, draw_top, draw_bottom, shake, camera, g_running, g_score, g_over};
+const GameDef GAME_RHYTHMG = {"PHILLY RHYTHM", G_RHYTHMG, st_rhythm, update, draw_top, draw_bottom, shake, camera, g_running, g_score, g_over};
+const GameDef GAME_QUEST = {"PHILLY QUEST", G_QUEST, st_quest, update, draw_top, draw_bottom, shake, camera, g_running, g_score, g_over};
+const GameDef GAME_DATES = {"PHILLY DATES", G_DATES, st_dates, update, draw_top, draw_bottom, shake, camera, g_running, g_score, g_over};
+const GameDef GAME_ADVENT = {"PHILLY ADVENTURE", G_ADVENT, st_text, update, draw_top, draw_bottom, shake, camera, g_running, g_score, g_over};
 const GameDef GAME_FLAPPY = {"FLAPPY PHILLY", G_FLAPPY, start, update, draw_top, draw_bottom, shake, camera, running, score_, over_};

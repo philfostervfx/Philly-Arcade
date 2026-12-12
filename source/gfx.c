@@ -13,9 +13,22 @@ const Theme THEMES[] = {
   {"NEON",   0x000000, 0x00C9FF, 0xFF0098, 0xFFF000, 0xFFFFFF},
   {"BUBBLEGUM",0x000000, 0xFF0098, 0xFFF000, 0x00C9FF, 0xFFFFFF},
   {"LEMONADE",0xFFFFFF, 0xFF0098, 0x00C9FF, 0xFFF000, 0x000000},
+  {"HOT",    0xFF0098, 0xFFFFFF, 0xFFF000, 0x00C9FF, 0x000000},
 };
 const int THEME_COUNT = sizeof(THEMES) / sizeof(THEMES[0]);
 const Theme *TH = &THEMES[0];
+/* readable color pairs: WCAG-style contrast between two colors */
+static float lin(float v) { return v <= .04045f ? v / 12.92f : powf((v + .055f) / 1.055f, 2.4f); }
+float lum(Col c) { return .2126f * lin(c.r) + .7152f * lin(c.g) + .0722f * lin(c.b); }
+float contrast(Col a, Col b) { float x = lum(a), y = lum(b); return x > y ? (x + .05f) / (y + .05f) : (y + .05f) / (x + .05f); }
+/* the theme's ink or background, whichever reads better on this fill (black or white if neither does) */
+Col on(Col fill) {
+  Col i = rgb(TH->ink), b = rgb(TH->bg); float ci = contrast(i, fill), cb = contrast(b, fill);
+  Col best = ci >= cb ? i : b; if (maxf(ci, cb) >= 3.f) return best;
+  Col k = rgb(0), w = rgb(0xFFFFFF); return contrast(k, fill) >= contrast(w, fill) ? k : w;
+}
+/* keep fg if it reads on bg; otherwise swap in a color that does */
+Col rd(Col fg, Col bg) { return contrast(fg, bg) >= 2.6f ? fg : on(bg); }
 Col cBG(void) { return rgb(TH->bg); }
 Col cINK(void) { return rgb(TH->ink); }
 Col cPINK(void) { return rgb(TH->pink); }
@@ -289,7 +302,7 @@ void text_c(const char *s, float x, float y, float u, Col c, const Col *bg) {
   if (bg) {
     fill_rect(x - W / 2 - 2 * u, y - H / 2 - 2 * u, W + 4 * u, H + 4 * u, *bg);
     float z = pen_z(), d = pen_thick(); pen_depth(z + .05f, d > 0 ? d * .5f : 0);
-    text_at(s, x - W / 2, y - H / 2, u, c); pen_depth(z, d);
+    text_at(s, x - W / 2, y - H / 2, u, rd(c, *bg)); pen_depth(z, d);
   } else text_at(s, x - W / 2, y - H / 2, u, c);
 }
 
