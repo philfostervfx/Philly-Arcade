@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<link rel="icon" href="data:,">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Philly Arcade</title>
@@ -8,14 +9,14 @@
   html, body { margin: 0; background: #000; color: #fff; font-family: "Source Sans 3", "Source Sans Pro", system-ui, sans-serif; overscroll-behavior: none; }
   body { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px 0; box-sizing: border-box; touch-action: none; user-select: none; -webkit-user-select: none; }
   #wrap { --w: min(96vw, 800px, calc((100vh - 120px) * 400 / 480)); display: flex; flex-direction: column; align-items: center; gap: 8px; }
-  canvas { display: block; border-radius: 6px; }
+  canvas { display: block; border-radius: 6px; box-shadow: 0 0 0 3px #222; }
   #top { width: var(--w); aspect-ratio: 400 / 240; }
   #bot { width: calc(var(--w) * .8); aspect-ratio: 320 / 240; cursor: pointer; }
   #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #FFF000; color: #000; font-size: 28px; font-weight: 700; letter-spacing: .06em; cursor: pointer; z-index: 9; }
   #keys { font-size: 13px; opacity: .55; text-align: center; max-width: 92vw; line-height: 1.6; }
-  #pad { display: none; width: min(96vw, 520px); justify-content: space-between; align-items: center; }
+  #pad { display: none; width: min(92vw, 520px); box-sizing: border-box; padding: 0 6px; justify-content: space-between; align-items: center; }
   .touch #pad { display: flex; } .touch #keys { display: none; }
-  .grp { display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(3, 52px); gap: 2px; }
+  .grp { display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); gap: 2px; }
   .b { border-radius: 50%; background: #1b1b1b; color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 18px; }
   .d { border-radius: 8px; }
   .b.on { background: #FF0098; }
@@ -50,18 +51,18 @@ var PA = (function () {
   var K = { A: 1, B: 2, X: 4, Y: 8, L: 16, R: 32, ZL: 64, ZR: 128, START: 256, SELECT: 512, UP: 1024, DOWN: 2048, LEFT: 4096, RIGHT: 8192 };
   var KEYMAP = { ArrowUp: K.UP, ArrowDown: K.DOWN, ArrowLeft: K.LEFT, ArrowRight: K.RIGHT, KeyX: K.A, Space: K.A, KeyZ: K.B, KeyS: K.X, KeyA: K.Y,
                  KeyQ: K.L, KeyW: K.R, Enter: K.START, ShiftLeft: K.SELECT, ShiftRight: K.SELECT, Escape: K.START };
-  var pending = null, keys = 0, padKeys = 0, touch = { on: false, x: 0, y: 0 }, IN = 0, ctx = null, sounds = new Map(), music = null, musicKey = 0, gain = null;
+  var latch = 0, tapLatch = false, pending = null, keys = 0, padKeys = 0, touch = { on: false, x: 0, y: 0 }, IN = 0, ctx = null, sounds = new Map(), music = null, musicKey = 0, gain = null;
   var top = document.getElementById('top'), bot = document.getElementById('bot'), tctx = top.getContext('2d'), bctx = bot.getContext('2d');
   var timg = null, bimg = null;
   if ('ontouchstart' in window) document.body.classList.add('touch');
 
-  addEventListener('keydown', function (e) { var k = KEYMAP[e.code]; if (k) { keys |= k; e.preventDefault(); } });
+  addEventListener('keydown', function (e) { var k = KEYMAP[e.code]; if (k) { keys |= k; latch |= k; e.preventDefault(); } });
   addEventListener('keyup', function (e) { var k = KEYMAP[e.code]; if (k) { keys &= ~k; e.preventDefault(); } });
   addEventListener('blur', function () { keys = 0; padKeys = 0; touch.on = false; });
 
   /* the bottom screen is the touch screen, in 320 x 240 pixels */
   function where(e) { var r = bot.getBoundingClientRect(); touch.x = Math.round((e.clientX - r.left) / r.width * 320); touch.y = Math.round((e.clientY - r.top) / r.height * 240); }
-  bot.addEventListener('pointerdown', function (e) { bot.setPointerCapture(e.pointerId); touch.on = true; where(e); e.preventDefault(); });
+  bot.addEventListener('pointerdown', function (e) { bot.setPointerCapture(e.pointerId); touch.on = true; tapLatch = true; where(e); e.preventDefault(); });
   bot.addEventListener('pointermove', function (e) { if (touch.on) where(e); });
   bot.addEventListener('pointerup', function () { touch.on = false; });
   bot.addEventListener('pointercancel', function () { touch.on = false; });
@@ -69,7 +70,7 @@ var PA = (function () {
   /* on-screen buttons for phones */
   document.querySelectorAll('#pad .b').forEach(function (b) {
     var k = +b.dataset.k;
-    b.addEventListener('pointerdown', function (e) { b.setPointerCapture(e.pointerId); padKeys |= k; b.classList.add('on'); e.preventDefault(); });
+    b.addEventListener('pointerdown', function (e) { b.setPointerCapture(e.pointerId); padKeys |= k; latch |= k; b.classList.add('on'); e.preventDefault(); });
     var up = function () { padKeys &= ~k; b.classList.remove('on'); };
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
   });
@@ -104,7 +105,8 @@ var PA = (function () {
   var api = {
     init: function (p) { IN = p >> 2; },
     poll: function (HEAP32) {
-      var g = gamepad(); HEAP32[IN] = keys | padKeys | g.k; HEAP32[IN + 1] = touch.on ? 1 : 0; HEAP32[IN + 2] = touch.x; HEAP32[IN + 3] = touch.y;
+      /* a press shorter than a frame still counts for one frame */
+      var g = gamepad(); HEAP32[IN] = keys | padKeys | g.k | latch; HEAP32[IN + 1] = touch.on || tapLatch ? 1 : 0; latch = 0; tapLatch = false; HEAP32[IN + 2] = touch.x; HEAP32[IN + 3] = touch.y;
       HEAP32[IN + 8] = Math.round(g.cx * 1000); HEAP32[IN + 9] = Math.round(g.cy * 1000);
     },
     present: function (HEAPU8, tp, tw, th, bp, bw, bh) {
