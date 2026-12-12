@@ -79,7 +79,7 @@ static void render_bot(Img *m, const Frame *f) {
 /* ---------------- input: the page keeps the state, C reads it each frame ---------------- */
 /* layout of the shared block: [0] held keys, [1] touching, [2] tx, [3] ty, [8..9] right stick x1000 */
 static int32_t IN[16];
-EM_JS(void, js_init, (int32_t *in), { PA.init(in); });
+EM_JS(void, js_init, (int32_t *block), { PA.init(block); });
 EM_JS(void, js_poll, (void), { PA.poll(HEAP32); });
 EM_JS(void, js_present, (const uint32_t *top, int tw, int th, const uint32_t *bot, int bw, int bh), { PA.present(HEAPU8, top, tw, th, bot, bw, bh); });
 
