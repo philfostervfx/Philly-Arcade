@@ -2,6 +2,10 @@
    rasterizer using the same camera math as the 3DS build. Writes PPM images. Not part of the 3DS build. */
 #include "../source/app.h"
 #include "../source/core.h"
+#ifdef WEB_ONE
+#include "../web/compose.h"
+#define Img PCImg
+#endif
 
 int16_t *plat_pcm_alloc(int n) { return malloc(sizeof(int16_t) * (n > 0 ? n : 1)); }
 void plat_pcm_ready(int16_t *p, int n) { (void)p; (void)n; }
@@ -79,7 +83,7 @@ int main(int argc, char **argv) {
   const char *script = argc > 2 ? argv[2] : "menu";
   int frames = argc > 3 ? atoi(argv[3]) : 120;
   /* snapshot frames from argv[4...] */
-  Frame f; static Vtx tv[200000], bv[100000];
+  Frame f; memset(&f, 0, sizeof f); static Vtx tv[200000], bv[100000];
   f.top.v = tv; f.top.cap = 200000; f.bot.v = bv; f.bot.cap = 100000;
   if (getenv("PCSAVE")) { const char *e = getenv("PCSAVE"); int k = 0; for (; *e && k < 16000; e++) saveBuf[k++] = *e == ',' ? '\n' : *e; saveBuf[k] = 0; }
 #ifdef PC_AUTOPILOT
@@ -101,6 +105,14 @@ int main(int argc, char **argv) {
     app_frame(&in, 1 / 60.f, &f);
     if (f.top.n > maxTop) maxTop = f.top.n; if (f.bot.n > maxBot) maxBot = f.bot.n;
     if (f.quit) { printf("quit at %d\n", fr); break; }
+#ifdef WEB_ONE
+    for (int a = 4; a < argc; a++) if (atoi(argv[a]) == fr) {   /* the browser's one-screen frame, as one image */
+      static uint32_t px[CW * CH]; struct { int w, h; uint32_t *px; } m0 = {CW, CH, px}; compose((void *)&m0, &f);
+      char p[256]; snprintf(p, sizeof p, "%s_%04d_one.ppm", out, fr); FILE *fp = fopen(p, "wb");
+      if (fp) { fprintf(fp, "P6\n%d %d\n255\n", CW, CH); for (int i = 0; i < CW * CH; i++) { uint8_t c[3] = {px[i] & 255, px[i] >> 8 & 255, px[i] >> 16 & 255}; fwrite(c, 1, 3, fp); } fclose(fp); }
+    }
+    continue;
+#endif
     for (int a = 4; a < argc; a++) if (atoi(argv[a]) == fr) {
       char p[256]; Img top = img_new(TOP_W, TOP_H, f.clearTop), bot = img_new(BOT_W, BOT_H, f.clearBot);
       render_top(&top, &f, 0); render_bot(&bot, &f);

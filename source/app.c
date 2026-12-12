@@ -30,6 +30,7 @@ static Wipe SW = {-1, false}; static int swTo = -1;
 static char runNew[6][48]; static int runNewN = 0, prevBest = 0; static bool newBest = false;
 
 static bool hit(const Input *in, float x, float y, float w, float h) { return in->touchDown && in->tx >= x && in->tx < x + w && in->ty >= y && in->ty < y + h; }
+bool ONE = false;   /* browser build only: see app.h */
 static void go(int s) { state = s; stateT = 0; }
 static void go_wipe(int s) { if (swTo >= 0) return; swTo = s; wipe_start(&SW); }
 static void top_bar(const char *t, const char *r) {
@@ -96,25 +97,40 @@ static const char *MENU_BTN[6] = {"CUSTOMIZE", "PRIZES", "DAILY", "AWARDS", "STA
 static int prizeSel = 0, prizeScroll = 0; static float buyT = 0;
 static int unlockSel = 0, unlockTab = 0, awardSel = 0, awardScroll = 0, statTab = 0;
 static void open_modes(void) { modeSel = lastMode[lastGame]; mode_set(lastGame, modeSel); gameId = lastGame; GAMES[lastGame]->start(); go(ST_MODES); sfx(SFX_SELECT); }
+/* one-screen shelf: PLAY plus the six buttons in one row along the bottom */
+#define MB_Y 494
+#define MB_H 64
+static float mbx(int i) { return i == 0 ? 24 : 264 + (i - 1) * 119; }
+static float mbw(int i) { return i == 0 ? 226 : 111; }
 static void menu_update(const Input *in, Frame *f) {
   int pg = lastGame, pb = menuBtn;
   if (in->down & (K_L | K_ZL)) lastGame = lastGame > 0 ? lastGame - 1 : lastGame;
   if (in->down & (K_R | K_ZR)) lastGame = lastGame < GAME_COUNT - 1 ? lastGame + 1 : lastGame;
   if (menuBtn == 0) { if (in->down & K_LEFT) lastGame = lastGame > 0 ? lastGame - 1 : lastGame; if (in->down & K_RIGHT) lastGame = lastGame < GAME_COUNT - 1 ? lastGame + 1 : lastGame; }
+  else if (ONE) { if ((in->down & K_LEFT) && menuBtn > 1) menuBtn--; if ((in->down & K_RIGHT) && menuBtn < 6) menuBtn++; }
   else { int c = (menuBtn - 1) % 3; if ((in->down & K_LEFT) && c > 0) menuBtn--; if ((in->down & K_RIGHT) && c < 2) menuBtn++; }
-  if (in->down & K_DOWN) menuBtn = menuBtn == 0 ? 1 : menuBtn <= 3 ? menuBtn + 3 : menuBtn;
-  if (in->down & K_UP) menuBtn = menuBtn >= 4 ? menuBtn - 3 : 0;
+  if (ONE) { if (in->down & K_DOWN) menuBtn = menuBtn ? menuBtn : 1; if (in->down & K_UP) menuBtn = 0; }
+  else { if (in->down & K_DOWN) menuBtn = menuBtn == 0 ? 1 : menuBtn <= 3 ? menuBtn + 3 : menuBtn;
+    if (in->down & K_UP) menuBtn = menuBtn >= 4 ? menuBtn - 3 : 0; }
   if (in->down & K_X) { int g; do g = irand(GAME_COUNT); while (g == lastGame); lastGame = g; }
   { static int sx = -1; if (in->touchDown) sx = in->tx; if (!in->touching) sx = -1;
     if (sx >= 0 && in->touching && abs(in->tx - sx) > 50) { int d = in->tx < sx ? 1 : -1; lastGame = (int)clampf(lastGame + d, 0, GAME_COUNT - 1); sx = in->tx; } }
+  int cardAct = -1;
+  if (ONE) {   /* one screen: click a side card to bring it over, click the middle one to play; arrows at the edges */
+    for (int g = 0; g < GAME_COUNT; g++) { float x = VW / 2 + (g - carX) * 290, w = g == lastGame ? 240 : 150; if (fabsf(x - VW / 2) > 560) continue;
+      if (hit(in, x - w / 2, 100, w, 250)) { if (g == lastGame) cardAct = 0; else lastGame = g; } }
+    if (hit(in, 0, 150, 80, 150)) lastGame = lastGame > 0 ? lastGame - 1 : lastGame;
+    if (hit(in, VW - 80, 150, 80, 150)) lastGame = lastGame < GAME_COUNT - 1 ? lastGame + 1 : lastGame;
+  } else {
   if (hit(in, 0, 0, 44, 30)) lastGame = lastGame > 0 ? lastGame - 1 : lastGame;
-  if (hit(in, BOT_W - 44, 0, 44, 30)) lastGame = lastGame < GAME_COUNT - 1 ? lastGame + 1 : lastGame;
+  if (hit(in, BOT_W - 44, 0, 44, 30)) lastGame = lastGame < GAME_COUNT - 1 ? lastGame + 1 : lastGame; }
   if (lastGame != pg || menuBtn != pb) sfx(SFX_MOVE);
   int act = -1;
   if (in->down & (K_A | K_START)) act = menuBtn;
   if (in->down & K_Y) act = 1;
-  if (hit(in, 14, 108, 292, 38)) act = 0;
-  for (int i = 0; i < 6; i++) if (hit(in, 6 + (i % 3) * 104, 150 + (i / 3) * 32, 100, 29)) act = 1 + i;
+  if (ONE) { if (cardAct == 0) act = 0; for (int i = 0; i < 7; i++) if (hit(in, mbx(i), MB_Y, mbw(i), MB_H)) act = i; }
+  else { if (hit(in, 14, 108, 292, 38)) act = 0;
+  for (int i = 0; i < 6; i++) if (hit(in, 6 + (i % 3) * 104, 150 + (i / 3) * 32, 100, 29)) act = 1 + i; }
   if (in->down & K_SELECT) f->quit = true;
   if (act < 0) return;
   menuBtn = act;
@@ -134,7 +150,7 @@ static void menu_top(void) {
   for (int pass = 0; pass < 2; pass++) for (int g = 0; g < GAME_COUNT; g++) {
     float off = g - carX, x = VW / 2 + off * 290; if (fabsf(x - VW / 2) > 760) continue;
     float w8 = maxf(0, 1 - fabsf(off)); if ((w8 > .5f) != (pass == 1)) continue;
-    float w = lerpf(180, 300, w8), h = lerpf(220, 340, w8), y = 290 - (h - 220) * .1f;
+    float ks = ONE ? .8f : 1, w = lerpf(180, 300, w8) * ks, h = lerpf(220, 340, w8) * ks, y = (ONE ? 234 : 290) - (h - 220 * ks) * .1f;
     pen_depth(lerpf(Z_BACK, Z_PLAYER, w8), 0); fill_rrect(x - w / 2, y - h / 2, w, h, lerpf(30, 44, w8), mix(ink, pink, w8));
     Col cardC = mix(ink, pink, w8), fg = w8 > .5f ? on(cardC) : rd(bg, cardC);
     pen_depth(lerpf(Z_BACK, Z_PLAYER, w8) + .03f, 0); game_icon(g, x, y - h * .1f, lerpf(90, 170, w8), fg);
@@ -142,9 +158,10 @@ static void menu_top(void) {
     if (game_locked(g)) { pen_depth(lerpf(Z_BACK, Z_PLAYER, w8) + .06f, 0); float ls = lerpf(40, 70, w8); fill_rrect(x - ls / 2, y - h * .1f - ls * .1f, ls, ls * .8f, ls * .15f, fg); stroke_rrect(x - ls * .32f, y - h * .1f - ls * .6f, ls * .64f, ls * .8f, ls * .3f, ls * .12f, fg); }
   }
   float n = fmodf(T * 1.5f, 1) < .5f ? 0 : 6; pen_depth(Z_MID, 0);
-  if (lastGame > 0) shape(&MESH_TRI, 50 - n, 290, 50, (float)M_PI, ink, false, 0);
-  if (lastGame < GAME_COUNT - 1) shape(&MESH_TRI, VW - 50 + n, 290, 50, 0, ink, false, 0);
-  for (int i = 0; i < GAME_COUNT; i++) fill_rrect(VW / 2 - GAME_COUNT * 14 + i * 28 + 4, 520, 20, 20, 6, i == lastGame ? pink : tint(.35f));
+  float ay = ONE ? 234 : 290, dy = ONE ? 378 : 520;
+  if (lastGame > 0) shape(&MESH_TRI, 50 - n, ay, 50, (float)M_PI, ink, false, 0);
+  if (lastGame < GAME_COUNT - 1) shape(&MESH_TRI, VW - 50 + n, ay, 50, 0, ink, false, 0);
+  for (int i = 0; i < GAME_COUNT; i++) fill_rrect(VW / 2 - GAME_COUNT * 14 + i * 28 + 4, dy, 20, 20, 6, i == lastGame ? pink : tint(.35f));
   { char tb[24]; snprintf(tb, sizeof tb, "%d TICKETS", STAT[STT_TICKETS]); top_bar("PHILLY ARCADE", NULL); pen_depth(Z_POP + .02f, 0); text_at(tb, VW - 100 - text_width(tb) * 3, 24, 3, cBG()); } pen_depth(Z_POP + .02f, 0); smiley(VW - 50, 35, 48, rgb(C_YEL), rgb(C_INK), rgb(C_PINK));
 }
 static void menu_bottom(void) {
@@ -264,19 +281,27 @@ static void prizes_bottom(void) {
 }
 
 /* ---------------- modes ---------------- */
+/* one-screen mode picker: a card over the live preview */
+#define MC_X 250
+#define MC_W 500
+static float mrow_y(int i, int nm) { return 160 + i * (nm > 3 ? 70 : 82); }
+static float mrow_h(int nm) { return nm > 3 ? 60 : 70; }
 static void modes_update(const Input *in) {
   int pm = modeSel;
   int nm = mode_count(lastGame); float rs = nm > 3 ? 42 : 50, rh = nm > 3 ? 38 : 44;
   if (in->down & K_DOWN) modeSel = (modeSel + 1) % nm;
   if (in->down & K_UP) modeSel = (modeSel + nm - 1) % nm;
   bool play = in->down & (K_A | K_START);
-  for (int i = 0; i < nm; i++) if (hit(in, 10, 38 + i * rs, 300, rh)) { if (modeSel == i) play = true; modeSel = i; }
-  if (footer_hit(in) == 2) play = true;
+  if (ONE) { for (int i = 0; i < nm; i++) if (hit(in, MC_X + 20, mrow_y(i, nm), MC_W - 40, mrow_h(nm))) { if (modeSel == i) play = true; modeSel = i; }
+    if (hit(in, MC_X + 190, 482, MC_W - 210, 64)) play = true; }
+  else { for (int i = 0; i < nm; i++) if (hit(in, 10, 38 + i * rs, 300, rh)) { if (modeSel == i) play = true; modeSel = i; }
+  if (footer_hit(in) == 2) play = true; }
   if (modeSel != pm) { sfx(SFX_MOVE); mode_set(lastGame, modeSel); GAMES[lastGame]->start(); }
-  if ((in->down & K_B) || footer_hit(in) == 1) { mode_set(lastGame, lastMode[lastGame]); go(ST_MENU); menuBtn = 0; sfx(SFX_BACK); return; }
+  if ((in->down & K_B) || (ONE ? hit(in, MC_X + 20, 482, 150, 64) : footer_hit(in) == 1)) { mode_set(lastGame, lastMode[lastGame]); go(ST_MENU); menuBtn = 0; sfx(SFX_BACK); return; }
   if (play) { sfx(SFX_SELECT); go_wipe(ST_GAME); }
 }
 static void modes_top(void) { GAMES[lastGame]->draw_top(); top_bar(GAMES[lastGame]->title, NULL);
+  if (ONE) return;
   Col ink = cINK(), bg = cBG(); pen_depth(Z_WIPE - .04f, 0); fill_rect(-200, VH - 110, VW + 400, 400, ink); text_c("PICK A MODE", VW / 2, VH - 55, 5, bg, NULL); }
 static void modes_bottom(void) {
   char b[24], h[16]; snprintf(h, sizeof h, "BEST %d", BESTM[lastGame][modeSel]);
@@ -291,13 +316,15 @@ static void modes_bottom(void) {
 }
 
 /* ---------------- pause ---------------- */
+static const float PZ_Y[3] = {206, 310, 390}, PZ_H[3] = {90, 66, 66};
 static void pause_update(const Input *in) {
   int act = -1;
   if (in->down & K_DOWN) { pauseSel = (pauseSel + 1) % 3; sfx(SFX_MOVE); }
   if (in->down & K_UP) { pauseSel = (pauseSel + 2) % 3; sfx(SFX_MOVE); }
   if (in->down & K_A) act = pauseSel;
-  if ((in->down & (K_B | K_START)) || footer_hit(in) == 1) act = 0;
-  if (hit(in, 10, 40, 300, 70)) act = 0; if (hit(in, 10, 120, 300, 42)) act = 1; if (hit(in, 10, 168, 300, 42)) act = 2;
+  if ((in->down & (K_B | K_START)) || (!ONE && footer_hit(in) == 1)) act = 0;
+  if (ONE) { for (int i = 0; i < 3; i++) if (hit(in, 350, PZ_Y[i], 300, PZ_H[i])) act = i; }
+  else { if (hit(in, 10, 40, 300, 70)) act = 0; if (hit(in, 10, 120, 300, 42)) act = 1; if (hit(in, 10, 168, 300, 42)) act = 2; }
   if (STORY_NOQUIT && act > 0) act = 0;
   if (act == 0) { go(ST_GAME); sfx(SFX_CLICK); }
   else if (act == 1) { begin_game(); go(ST_GAME); sfx(SFX_SELECT); }
@@ -315,8 +342,10 @@ static void pause_bottom(void) {
 /* ---------------- results ---------------- */
 static void results_update(const Input *in) {
   if (stateT < .5f) return;
-  if ((in->down & (K_A | K_START)) || footer_hit(in) == 2 || hit(in, 10, 146, 196, 60)) { begin_game(); go(ST_GAME); sfx(SFX_SELECT); }
-  else if ((in->down & K_B) || footer_hit(in) == 1 || hit(in, 215, 146, 95, 60)) { go_wipe(ST_MENU); sfx(SFX_BACK); }
+  bool again = ONE ? hit(in, 250, 500, 330, 72) : (footer_hit(in) == 2 || hit(in, 10, 146, 196, 60));
+  bool menu = ONE ? hit(in, 600, 500, 150, 72) : (footer_hit(in) == 1 || hit(in, 215, 146, 95, 60));
+  if ((in->down & (K_A | K_START)) || again) { begin_game(); go(ST_GAME); sfx(SFX_SELECT); }
+  else if ((in->down & K_B) || menu) { go_wipe(ST_MENU); sfx(SFX_BACK); }
 }
 static void results_top(void) {
   Col ink = cINK(), pk = cPINK(); char b[48]; int sc = GAMES[gameId]->score();
@@ -326,7 +355,7 @@ static void results_top(void) {
     pen_depth(Z_BACK, 0); shape(i % 2 ? &MESH_STAR : &MESH_X, VW / 2 + cosf(a) * r * 1.4f, yy, 30 + (i % 3) * 10, a, i % 3 == 0 ? pk : i % 3 == 1 ? cBLUE() : ink, false, 0); }
   snprintf(b, sizeof b, "%s  %s", SHORT[gameId], MODES[gameId][MODE].name); top_bar(b, NULL);
   float k = minf(1, stateT / .25f); snprintf(b, sizeof b, "%d", sc);
-  pen_depth(Z_PLAYER, 0); text_c(b, VW / 2, 270, minf(22, 900.f / text_width(b)) * (.6f + .4f * k), ink, NULL);
+  pen_depth(Z_PLAYER, 0); text_c(b, VW / 2, ONE ? 240 : 270, minf(ONE ? 18 : 22, 900.f / text_width(b)) * (.6f + .4f * k), ink, NULL);
   if (newBest) { if (fmodf(T, 1) < .8f) pill("NEW BEST!", 420, 6, pk, ink); }
   else { snprintf(b, sizeof b, "BEST %d", BESTM[gameId][MODE]); pen_depth(Z_MID, 0); text_c(b, VW / 2, 420, 5, ink, NULL); }
 }
@@ -344,6 +373,65 @@ static void results_bottom(void) {
     text_at(b, 16, 116, 1, ink); fill_rrect(10, 128, 300, 12, 6, tint(.25f)); fill_rrect(10, 128, maxf(12, 300.f * minf(1, (float)have / need)), 12, 6, ink); }
   fill_rrect(10, 146, 196, 60, 18, pk); text_c("PLAY AGAIN", 108, 176, 2, on(pk), NULL); stroke_rrect(215, 147, 94, 58, 18, 2, ink); text_c("MENU", 262, 176, 2, ink, NULL);
   footer("AGAIN", "MENU");
+}
+
+/* ================= browser: one-screen overlays (drawn in game units over the top scene) ================= */
+static bool one_state(void) {
+#ifdef WEB_ONE
+  switch (state) { case ST_TITLE: case ST_MENU: case ST_MODES: case ST_PAUSE: case ST_RESULTS: return true;
+    case ST_GAME: return GAMES[gameId]->hud && GAMES[gameId]->hud(false); default: return false; }
+#else
+  return false;
+#endif
+}
+/* a big button: pink when selected; outlined otherwise (in the background color when it sits on a dark card) */
+static void btn1(float x, float y, float w, float h, const char *t, bool sel, float u, bool dark) {
+  Col ink = cINK(), bg = cBG(), pk = cPINK(), lc = dark ? bg : ink;
+  if (sel) fill_rrect(x, y, w, h, h * .3f, pk);
+  else { if (!dark) fill_rrect(x, y, w, h, h * .3f, bg); stroke_rrect(x + 1.5f, y + 1.5f, w - 3, h - 3, h * .3f, 3, lc); }
+  text_c(t, x + w / 2, y + h / 2, minf(u, (w - 20) / (float)text_width(t)), sel ? on(pk) : lc, NULL);
+}
+static void menu_one(void) {
+  Col ink = cINK(); char b[120]; int g = lastGame;
+  if (game_locked(g)) { static const char *P[5] = {"THE SHOOTER", "THE RHYTHM GAME", "THE RPG", "THE DATING SIM", "THE TEXT ADVENTURE"};
+    snprintf(b, sizeof b, "LOCKED. FINISH %s IN FLAPPY STORY.", P[g - G_SHOOT]); }
+  else snprintf(b, sizeof b, "%s %s", DESC[g][0], DESC[g][1]);
+  text_c(b, VW / 2, 422, minf(3, 940.f / text_width(b)), ink, NULL);
+  int left = unlocks_left(g);
+  if (left) snprintf(b, sizeof b, "BEST %d      PLAYED %d      %d UNLOCK%s LEFT", best_any(g), PLAYED[g], left, left > 1 ? "S" : "");
+  else snprintf(b, sizeof b, "BEST %d      PLAYED %d      ALL UNLOCKED", best_any(g), PLAYED[g]);
+  text_c(b, VW / 2, 459, 2, ink, NULL);
+  for (int i = 0; i < 7; i++) btn1(mbx(i), MB_Y, mbw(i), MB_H, i ? MENU_BTN[i - 1] : "PLAY", menuBtn == i, i ? 2 : 4, false);
+}
+static void modes_one(void) {
+  Col ink = cINK(), bg = cBG(), pk = cPINK(); char b[32]; int nm = mode_count(lastGame);
+  fill_rrect(MC_X - 6, 90, MC_W + 12, 486, 40, bg); fill_rrect(MC_X, 96, MC_W, 474, 36, ink);
+  text_c("PICK A MODE", VW / 2, 128, 3, bg, NULL);
+  for (int i = 0; i < nm; i++) { float y = mrow_y(i, nm), h = mrow_h(nm); bool sel = i == modeSel; int v = BESTM[lastGame][i];
+    if (sel) fill_rrect(MC_X + 20, y, MC_W - 40, h, 20, pk); else stroke_rrect(MC_X + 21.5f, y + 1.5f, MC_W - 43, h - 3, 20, 3, bg);
+    Col tc = sel ? on(pk) : bg;
+    if (lastGame == G_FLAPPY && i == 3) snprintf(b, sizeof b, "%s", story_status()); else if (v) snprintf(b, sizeof b, "BEST %d", v); else snprintf(b, sizeof b, "--");
+    text_at(MODES[lastGame][i].name, MC_X + 42, y + h / 2 - 10.5f, 3, tc);
+    float vu = minf(2, 170.f / text_width(b)); text_at(b, MC_X + MC_W - 42 - text_width(b) * vu, y + h / 2 - 3.5f * vu, vu, tc); }
+  const char *d = MODES[lastGame][modeSel].desc; text_c(d, VW / 2, 450, minf(2, 450.f / text_width(d)), bg, NULL);
+  btn1(MC_X + 20, 482, 150, 64, "BACK", false, 3, true); btn1(MC_X + 190, 482, MC_W - 210, 64, "PLAY", true, 4, true);
+}
+static void pause_one(void) {
+  Col ink = cINK(), bg = cBG();
+  fill_rrect(324, 124, 352, 352, 40, bg); fill_rrect(330, 130, 340, 340, 36, ink);
+  text_c("PAUSED", VW / 2, 168, 3, bg, NULL);
+  const char *L[3] = {"RESUME", STORY_NOQUIT ? "RESUME" : "RESTART", STORY_NOQUIT ? "RESUME" : "QUIT TO MENU"};
+  for (int i = 0; i < 3; i++) btn1(350, PZ_Y[i], 300, PZ_H[i], L[i], pauseSel == i, i ? 3 : 4, true);
+}
+static void results_one(void) {
+  Col ink = cINK(), pk = cPINK(); char b[80];
+  snprintf(b, sizeof b, "+%d TICKET%s%s", runTickets, runTickets == 1 ? "" : "S", runDaily ? "   DAILY DONE!" : "");
+  float w = text_width(b) * 2.5f + 44; fill_rrect(VW / 2 - w / 2, 349, w, 38, 19, pk); text_c(b, VW / 2, 368, 2.5f, on(pk), NULL);
+  int u = unlock_next(gameId);
+  if (runNewN) { snprintf(b, sizeof b, "UNLOCKED: %s%s", runNew[0], runNewN > 1 ? "  + MORE" : ""); text_c(b, VW / 2, 466, minf(2.5f, 900.f / text_width(b)), ink, NULL); }
+  else if (u >= 0) { int need = UNLOCKS[u].need, have = best_any(gameId); snprintf(b, sizeof b, "NEXT: %s  (SCORE %d)", unlock_name(u), need);
+    text_c(b, VW / 2, 458, 2, ink, NULL); fill_rrect(300, 472, 400, 12, 6, tint(.25f)); fill_rrect(300, 472, maxf(12, 400.f * minf(1, (float)have / need)), 12, 6, ink); }
+  btn1(250, 500, 330, 72, "PLAY AGAIN", true, 4, false); btn1(600, 500, 150, 72, "MENU", false, 3, false);
 }
 
 /* ---------------- settings ---------------- */
@@ -758,6 +846,7 @@ void app_init(void) {
 void app_exit(void) { settings_save(); }
 void app_frame(const Input *in0, float dt, Frame *f) {
   Input in = *in0; T += dt; stateT += dt; f->quit = false;
+  ONE = f->layout == LAYOUT_ONE;   /* the platform mapped this frame's touch for the layout it showed last */
   if (SET[S_SWAP]) { uint32_t *k[3] = {&in.down, &in.held, &in.up}; for (int i = 0; i < 3; i++) { uint32_t a = *k[i] & K_A, b = *k[i] & K_B; *k[i] = (*k[i] & ~(K_A | K_B)) | (a ? K_B : 0) | (b ? K_A : 0); } }
   camera(&in, dt, f);
   f->shot = (in.down & K_ZL) != 0;
@@ -791,7 +880,7 @@ void app_frame(const Input *in0, float dt, Frame *f) {
         if (overT > 1.2f) { int sc = g->score(); newBest = sc > prevBest && sc > 0;
           runTickets = tickets_for(gameId, sc); STAT[STT_TICKETS] += runTickets; runDaily = false; daily_check(gameId, MODE, sc); settings_save();
           go(ST_RESULTS); music(SET[S_MUSIC] > 0); }
-      } else if ((in.down & K_START) || hit(&in, 280, 0, 40, 32)) { in.touchDown = false; pauseSel = 0; go(ST_PAUSE); sfx(SFX_CLICK); break; }
+      } else if ((in.down & K_START) || (ONE ? hit(&in, 10, 10, 80, 80) : hit(&in, 280, 0, 40, 32))) { in.touchDown = false; pauseSel = 0; go(ST_PAUSE); sfx(SFX_CLICK); break; }
       if ((in.down & K_SELECT) && !(gameId == G_FLAPPY && MODE == 3)) { go_wipe(ST_GAME); sfx(SFX_SELECT); }
       /* L and R flip through the colors you've unlocked, in every game */
       if (in.down & (K_L | K_R)) { int d = (in.down & K_R) ? 1 : -1, c = SETDEF[S_THEME].count, t = SET[S_THEME];
@@ -807,6 +896,10 @@ void app_frame(const Input *in0, float dt, Frame *f) {
   if (dirty && state != ST_SETTINGS) { settings_save(); dirty = false; }
 
   /* draw */
+  ONE = one_state();
+#ifdef WEB_ONE
+  f->layout = ONE ? LAYOUT_ONE : LAYOUT_SPLIT;
+#endif
   f->clearTop = f->clearBot = TH->bg;
   f->depth = SET[S_3D] * .5f;
   pen_begin(&f->top, true);
@@ -826,7 +919,7 @@ void app_frame(const Input *in0, float dt, Frame *f) {
       if (colorT > 0) { colorT -= .016f; const char *n = SETDEF[S_THEME].opts[SET[S_THEME]]; float w = text_width(n) * 4 + 50; Col ink = cINK(), bg = cBG();
         pen_depth(Z_WIPE + .05f, 0); fill_rrect(VW / 2 - w / 2, VH / 2 - 34, w, 68, 34, ink); text_c(n, VW / 2, VH / 2, 4, bg, NULL); }
       break;
-    case ST_PAUSE: GAMES[gameId]->draw_top(); if (fmodf(T, 1.2f) < .9f) pill("PAUSED", VH / 2, 8, cINK(), cBG()); break;
+    case ST_PAUSE: GAMES[gameId]->draw_top(); if (!ONE && fmodf(T, 1.2f) < .9f) pill("PAUSED", VH / 2, 8, cINK(), cBG()); break;
   }
   if (toastT > 0) { Col ink = cINK(), pk = cPINK(); pen_depth(Z_WIPE + .05f, 0); float y = toastT > 2.4f ? VH + 40 - (2.6f - toastT) * 500 : VH - 50;
     fill_rect(-200, y - 34, VW + 400, 68, ink); pen_depth(Z_WIPE + .1f, 0); text_c(toast, VW / 2, y, minf(5, (VW - 60) / (float)text_width(toast)), rd(pk, ink), NULL); }
@@ -834,6 +927,13 @@ void app_frame(const Input *in0, float dt, Frame *f) {
   if (shotT > 0) { shotT -= dt; char b[40]; if (shotMsg > 0) snprintf(b, sizeof b, "SCREENSHOT %d SAVED", shotMsg); else snprintf(b, sizeof b, "COULDN'T SAVE THE SCREENSHOT");
     Col ink = cINK(), bg = cBG(); pen_depth(Z_WIPE + .3f, 0); float w = text_width(b) * 3 + 40; fill_rrect(VW - w - 20, 20, w, 50, 25, ink); text_c(b, VW - 20 - w / 2, 45, 3, bg, NULL); }
   pen_begin(&f->bot, false);
+  if (ONE) { switch (state) {
+    case ST_MENU: menu_one(); break;
+    case ST_MODES: modes_one(); break;
+    case ST_PAUSE: pause_one(); break;
+    case ST_RESULTS: results_one(); break;
+    case ST_GAME: GAMES[gameId]->hud(true); break;
+    default: break; } return; }
   switch (state) {
     case ST_MENU: menu_bottom(); break;
     case ST_MODES: modes_bottom(); break;

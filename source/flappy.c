@@ -427,6 +427,34 @@ static void draw_bottom(void) {
     fill_rrect(-w / 2 - 3, -h / 2 - 3, w + 6, h + 6, h / 2 + 3, bg); fill_rrect(-w / 2, -h / 2, w, h, h / 2, s->bg); text_c(s->t, 0, 0, u, rd(s->fg, s->bg), NULL); pen_restore();
   } else { text_c(msg, BOT_W / 2, 212, minf(2, 300.f / text_width(msg)), bg, NULL); text_c(sub, BOT_W / 2, 230, 1, bg, NULL); }
 }
+/* browser, one screen: the score floats over the play area; power-ups top right; messages along the bottom */
+static bool hud_one(bool draw) {
+  if (story()) return false;
+  if (!draw) return true;
+  Col ink = cINK(), bg = cBG(); char b[48];
+  fill_rrect(20, 20, 60, 60, 16, ink); fill_rect(38, 34, 8, 32, bg); fill_rect(54, 34, 8, 32, bg);   /* pause */
+  snprintf(b, sizeof b, "%d", st.score); text_c(b, VW / 2, 58, 7, bg, &ink);
+  snprintf(b, sizeof b, "BEST %d", BEST[G_FLAPPY]); text_c(b, VW / 2, 112, 2, bg, &ink);
+  static const int kind[3] = {PK_PINK, PK_BLUE, PK_GREEN};
+  float act[3] = {st.ff / FF_TIME, st.slow / SLOW_TIME, st.shield ? 1.f : 0.f}; int n = 0;
+  for (int i = 0; i < 3; i++) { if (act[i] <= 0) continue; float x = VW - 62 - n++ * 92; Col pc = pk_col(kind[i]);
+    fill_rrect(x - 40, 20, 80, 80, 20, ink); draw_pickup(kind[i], x, 50, 30, pc, true);
+    int lit = i == 2 ? 5 : (int)ceilf(act[i] * 5); for (int k = 0; k < 5; k++) fill_rrect(x - 30 + k * 12.5f, 80, 10, 8, 2, k < lit ? pc : rgb(0x3a3a3a)); }
+  const char *msg = "";
+  if (st.mode == M_READY) msg = "TAP, CLICK OR SPACE TO FLAP";
+  else if (st.mode == M_OVER) msg = crashMsg;
+  else if (st.mode == M_REWIND || wipe_active(&WIPE)) msg = "RESETTING";
+  else if (st.noteT > 0) msg = st.note;
+  else if (st.ff > 0) { snprintf(b, sizeof b, ">> %dX POINTS", st.mult); msg = b; }
+  else if (st.slow > 0) msg = "SLOW-MO";
+  if (stqN && st.mode == M_PLAY) {   /* callouts stamp in along the bottom, same as the 3DS status bar */
+    const Stamp *s = &STQ[0]; float a = s->age, k = a < .09f ? 1.35f - .35f * (a / .09f) : 1, u = minf(5, 640.f / text_width(s->t));
+    float w = text_width(s->t) * u + 48, h = 7 * u + 26;
+    pen_save(); pen_translate(VW / 2, 545); pen_rotate(-.05f); pen_scale(k, k);
+    fill_rrect(-w / 2 - 6, -h / 2 - 6, w + 12, h + 12, h / 2 + 6, bg); fill_rrect(-w / 2, -h / 2, w, h, h / 2, s->bg); text_c(s->t, 0, 0, u, rd(s->fg, s->bg), NULL); pen_restore();
+  } else if (msg[0]) text_c(msg, VW / 2, 548, minf(4, 880.f / text_width(msg)), bg, &ink);
+  return true;
+}
 static float shake(void) { return st.shake; }
 static bool running(void) { return st.mode == M_PLAY || story(); }
 static void camera(float t, float *yaw, float *pitch) { (void)t; (void)pitch; (void)yaw; }
@@ -446,4 +474,4 @@ const GameDef GAME_RHYTHMG = {"PHILLY RHYTHM", G_RHYTHMG, st_rhythm, update, dra
 const GameDef GAME_QUEST = {"PHILLY QUEST", G_QUEST, st_quest, update, draw_top, draw_bottom, shake, camera, g_running, g_score, g_over};
 const GameDef GAME_DATES = {"PHILLY DATES", G_DATES, st_dates, update, draw_top, draw_bottom, shake, camera, g_running, g_score, g_over};
 const GameDef GAME_ADVENT = {"PHILLY ADVENTURE", G_ADVENT, st_text, update, draw_top, draw_bottom, shake, camera, g_running, g_score, g_over};
-const GameDef GAME_FLAPPY = {"FLAPPY PHILLY", G_FLAPPY, start, update, draw_top, draw_bottom, shake, camera, running, score_, over_};
+const GameDef GAME_FLAPPY = {"FLAPPY PHILLY", G_FLAPPY, start, update, draw_top, draw_bottom, shake, camera, running, score_, over_, hud_one};

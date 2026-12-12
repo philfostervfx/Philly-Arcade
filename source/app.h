@@ -9,7 +9,10 @@ typedef struct {
   float depth;                 /* stereo strength: 0 = flat ... 1.5 = high (times the 3D slider) */
   bool quit;
   bool shot;                   /* save a screenshot of the top screen after this frame */
+  int layout;                  /* browser build: how to show this frame (LAYOUT_ONE / LAYOUT_SPLIT); the 3DS ignores it */
 } Frame;
+enum { LAYOUT_DUAL, LAYOUT_ONE, LAYOUT_SPLIT };
+extern bool ONE;               /* browser build: this frame is one screen; touch is in 1000 x 600 game units and the bottom batch is an overlay */
 extern int SHOT_DONE;          /* set by the platform: the screenshot number saved, or -1 if it failed */
 
 void app_init(void);

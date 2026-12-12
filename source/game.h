@@ -13,6 +13,7 @@ typedef struct {
   bool (*running)(void);                    /* mid-run: START opens the pause menu */
   int (*score)(void);                       /* this run's score */
   bool (*over)(void);                       /* the run has ended: the app shows the results */
+  bool (*hud)(bool draw);                   /* browser one-screen HUD over the play area (draw=false: just asks if it has one now). NULL = not redesigned yet */
 } GameDef;
 
 extern const GameDef GAME_FLAPPY, GAME_STACK, GAME_SWEEP, GAME_SNAKE, GAME_PONG, GAME_ASTRO, GAME_BLOCKS, GAME_RUNNER, GAME_SIMON, GAME_SHOOT, GAME_RHYTHMG, GAME_QUEST, GAME_DATES, GAME_ADVENT;
