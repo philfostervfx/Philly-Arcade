@@ -5,7 +5,7 @@
 const SetDef SETDEF[SET_COUNT] = {
   [S_THEME]   = {"theme",   "COLOR",        "THE WHOLE ARCADE CHANGES COLOR", 11, {"YELLOW", "NIGHT", "PINK", "CYAN", "GAMEBOY", "PAPER", "MIDNIGHT", "NEON", "BUBBLEGUM", "LEMONADE", "HOT"}, 0},
   [S_BG]      = {"bg",      "BACKGROUND",   "A LIGHT TEXTURE FAR BEHIND THE GAME", 8, {"GRID", "DOTS", "LINES", "PLAIN", "STARS", "X'S", "PLUSES", "SQUARES"}, 0},
-  [S_SHAPE]   = {"shape",   "PLAYER SHAPE", "YOUR SHAPE IN FLAPPY AND RUNNER", 5, {"STAR", "X", "TRIANGLE", "BOLT", "PIXEL"}, 0},
+  [S_SHAPE]   = {"shape",   "PLAYER SHAPE", "YOUR SHAPE IN FLAPPY, RUNNER AND CROSSER", 11, {"STAR", "X", "TRIANGLE", "BOLT", "PIXEL", "BALL", "DIAMOND", "RING", "PLUS", "HOURGLASS", "HEART"}, 0},
   [S_TRAIL]   = {"trail",   "BURSTS",       "THE LITTLE SHAPES THAT FLY OUT", 8, {"CLASSIC", "PINK", "X'S", "PIXELS", "TRIANGLES", "BOLTS", "NONE", "CONFETTI"}, 0},
   [S_WIPE]    = {"wipe",    "WIPE",         "HOW THE SCREEN WIPES BETWEEN THINGS", 4, {"PIXELS", "TRIANGLES", "X CUT", "SHUTTER"}, 0},
   [S_SOUND]   = {"sound",   "SOUND FX",     "SOUND EFFECTS VOLUME", 11, {"OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, 8},
@@ -52,6 +52,12 @@ const ModeDef MODES[GAME_COUNT][MODE_COUNT] = {
   [G_BLOCKS] = {{"MARATHON", "GOES UNTIL YOU TOP OUT"}, {"ULTRA", "2 MINUTES. SCORE ALL YOU CAN"}, {"40 LINES", "CLEAR 40. FASTER = MORE POINTS"}},
   [G_RUNNER] = {{"CLASSIC", "RUN, JUMP, GRAB POWER-UPS"}, {"HARD", "STARTS FAST, MORE X'S"}, {"PURE", "NO POWER-UPS"}},
   [G_SIMON]  = {{"CLASSIC", "WATCH IT, THEN REPEAT IT"}, {"REVERSE", "REPEAT IT BACKWARDS"}, {"SPEED", "IT PLAYS FASTER EVERY ROUND"}},
+  [G_BRICK]  = {{"CLASSIC", "3 BALLS. CLEAR THE WALL, GET A NEW ONE"}, {"ONE BALL", "ONE BALL. NO MISTAKES"}, {"ENDLESS", "THE WALL CREEPS DOWN. KEEP IT UP THERE"}},
+  [G_MAZE]   = {{"CLASSIC", "3 LIVES. EAT A STAR, CHASE THE X'S"}, {"NO STARS", "NO POWER STARS. JUST RUN"}, {"TURBO", "EVERYTHING MOVES FASTER"}},
+  [G_CROSS]  = {{"CLASSIC", "ROADS AND RIVERS. RIDE THE LOGS"}, {"ROADS ONLY", "JUST TRAFFIC. LOTS OF IT"}, {"RUSH", "TRAFFIC AND THE SCREEN KEEP SPEEDING UP"}},
+  [G_CYCLE]  = {{"DUEL", "YOU VS ONE RIDER. EVERY ROUND IS FASTER"}, {"FREE FOR ALL", "YOU VS THREE RIDERS"}, {"BOOST", "TWO RIDERS. HOLD B TO BOOST"}},
+  [G_PINBALL]= {{"CLASSIC", "3 BALLS. CLEAR THE TARGETS FOR MULTIBALL"}, {"ONE BALL", "ONE BALL. MAKE IT COUNT"}, {"FRENZY", "TWO BALLS AT ONCE. BUMPERS SCORE DOUBLE"}},
+  [G_POP]    = {{"CLASSIC", "A NEW ROW AFTER 6 SHOTS THAT DON'T POP"}, {"ENDLESS", "A NEW ROW EVERY 5 SHOTS, NO MATTER WHAT"}, {"TIMED", "A NEW ROW EVERY 9 SECONDS"}},
   [G_SHOOT]  = {{"CLASSIC", "EVERY OTHER COLUMN IS SOLID. PINK CELLS ARE ARMOR"}, {"NO GAPS", "EVERY COLUMN IS SOLID"}, {"RAPID FIRE", "YOU NEVER STOP SHOOTING"}},
   [G_RHYTHMG]= {{"SLOW JAM", "A NICE EASY TEMPO"}, {"MAIN THEME", "A LITTLE FASTER"}, {"DOUBLE TIME", "GOOD LUCK"}},
   [G_QUEST]  = {{"NORMAL", "10 HP, 2 POTIONS. HOW DEEP CAN YOU GO?"}, {"HARD", "THE COLUMNS HIT HARDER"}, {"IRON STAR", "5 HP. NO POTIONS. NO LOOT"}},
@@ -69,7 +75,7 @@ int STAT[STAT_COUNT];
 static int HIST[GAME_COUNT][20], HISTN[GAME_COUNT];
 static const char *STKEY[STAT_COUNT] = {"time", "flaps", "cols", "power", "close", "flips", "pu_run", "close_run", "drops", "perfect", "combo", "stack_lv", "opened", "stars", "boards", "noflag", "sweep_lv",
   "sn_stars", "sn_len", "pg_pts", "pg_rally", "pg_hard", "rocks", "ast_wave", "clean_wave", "lines", "quads", "blk_lv", "jumps", "night", "run_dist", "simon", "simon_taps", "story2_step", "story2_ends", "story_deaths", "story2_vars", "genres", "tickets", "daily_day", "daily_streak", "daily_best"};
-static const char *GKEY[GAME_COUNT] = {"flappy", "stack", "sweeper", "snake", "pong", "asteroids", "blocks", "runner", "simon", "shooter", "rhythm", "quest", "dates", "adventure"};
+static const char *GKEY[GAME_COUNT] = {"flappy", "stack", "sweeper", "snake", "pong", "asteroids", "blocks", "runner", "simon", "breaker", "maze", "crosser", "cycles", "pinball", "pop", "shooter", "rhythm", "quest", "dates", "adventure"};
 
 void settings_defaults(void) { for (int i = 0; i < SET_COUNT; i++) SET[i] = SETDEF[i].def; }
 void settings_apply(void) {
@@ -148,9 +154,11 @@ const Unlock UNLOCKS[] = {
   {UK_TRAIL, 6, -2, 0},
   /* prize counter only */
   {UK_COLOR, 10, -4, 250}, {UK_TRAIL, 7, -4, 200},
+  /* 2.0: a player shape from each new game */
+  {UK_SHAPE, 5, G_BRICK, 60}, {UK_SHAPE, 6, G_MAZE, 300}, {UK_SHAPE, 7, G_CROSS, 50}, {UK_SHAPE, 8, G_CYCLE, 40}, {UK_SHAPE, 9, G_PINBALL, 2000}, {UK_SHAPE, 10, G_POP, 150},
 };
 const int UNLOCK_COUNT = sizeof(UNLOCKS) / sizeof(UNLOCKS[0]);
-static const char *GNAME[GAME_COUNT] = {"FLAPPY PHILLY", "PHILLY STACK", "PHILLY SWEEPER", "PHILLY SNAKE", "PHILLY PONG", "PHILLY ASTEROIDS", "PHILLY BLOCKS", "PHILLY RUNNER", "PHILLY SIMON", "PHILLY SHOOTER", "PHILLY RHYTHM", "PHILLY QUEST", "PHILLY DATES", "PHILLY ADVENTURE"};
+static const char *GNAME[GAME_COUNT] = {"FLAPPY PHILLY", "PHILLY STACK", "PHILLY SWEEPER", "PHILLY SNAKE", "PHILLY PONG", "PHILLY ASTEROIDS", "PHILLY BLOCKS", "PHILLY RUNNER", "PHILLY SIMON", "PHILLY BREAKER", "PHILLY MAZE", "PHILLY CROSSER", "PHILLY CYCLES", "PHILLY PINBALL", "PHILLY POP", "PHILLY SHOOTER", "PHILLY RHYTHM", "PHILLY QUEST", "PHILLY DATES", "PHILLY ADVENTURE"};
 static bool earned(int i) {
   const Unlock *u = &UNLOCKS[i]; if (u->game == -2) return true; if (u->game == -4) return false;
   if (u->game == -1) { int t = 0; for (int g = 0; g < GAME_COUNT; g++) t += PLAYED[g]; return t >= u->need; }

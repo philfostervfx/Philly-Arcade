@@ -73,7 +73,7 @@ static void save_ppm(const char *path, const Img *a) {
 }
 
 /* scripted input: a list of (frame, keys, touch) events */
-typedef struct { int frame; uint32_t keys; int tx, ty; } Ev;
+typedef struct { int frame; uint32_t keys; int tx, ty; int hold; } Ev;   /* hold: +1 press and keep holding, -1 let go */
 int main(int argc, char **argv) {
   const char *out = argc > 1 ? argv[1] : "out";
   const char *script = argc > 2 ? argv[2] : "menu";
@@ -89,14 +89,17 @@ int main(int argc, char **argv) {
   Ev evs[4096]; int ne = 0;
   FILE *sf = fopen(script, "r");
   if (sf) { char line[256]; while (fgets(line, sizeof line, sf) && ne < 4096) { Ev e = {0}; char k[64] = ""; int n = sscanf(line, "%d %63s %d %d", &e.frame, k, &e.tx, &e.ty);
-      if (n < 2) continue; for (char *c = k; *c; c++) switch (*c) { case 'A': e.keys |= K_A; break; case 'B': e.keys |= K_B; break; case 'X': e.keys |= K_X; break; case 'Y': e.keys |= K_Y; break;
+      if (n < 2) continue; char *kk = k; if (*kk == '+') { e.hold = 1; kk++; } else if (*kk == '-') { e.hold = -1; kk++; }
+      for (char *c = kk; *c; c++) switch (*c) { case 'A': e.keys |= K_A; break; case 'B': e.keys |= K_B; break; case 'X': e.keys |= K_X; break; case 'Y': e.keys |= K_Y; break;
         case 'L': e.keys |= K_L; break; case 'R': e.keys |= K_R; break; case 'S': e.keys |= K_START; break; case 's': e.keys |= K_SELECT; break; case 'u': e.keys |= K_UP; break;
         case 'd': e.keys |= K_DOWN; break; case 'l': e.keys |= K_LEFT; break; case 'r': e.keys |= K_RIGHT; break; case 'z': e.keys |= K_ZR; break; case 'T': e.keys |= 1u << 31; break; }
       evs[ne++] = e; } fclose(sf); }
-  int maxTop = 0, maxBot = 0;
+  int maxTop = 0, maxBot = 0; uint32_t held = 0;
   for (int fr = 0; fr < frames; fr++) {
     Input in; memset(&in, 0, sizeof in); in.hasAccel = true; in.ax = sinf(fr * .02f) * .15f; in.ay = -.7f; in.az = -.7f; in.slider = 1;
-    for (int i = 0; i < ne; i++) if (evs[i].frame == fr) { in.down |= evs[i].keys & ~(1u << 31); if (evs[i].keys & (1u << 31)) { in.touchDown = in.touching = true; in.tx = evs[i].tx; in.ty = evs[i].ty; } }
+    for (int i = 0; i < ne; i++) if (evs[i].frame == fr && evs[i].hold) { uint32_t k = evs[i].keys & ~(1u << 31); if (evs[i].hold > 0) { in.down |= k & ~held; held |= k; } else { in.up |= k & held; held &= ~k; } }
+    in.held = held;
+    for (int i = 0; i < ne; i++) if (evs[i].frame == fr && !evs[i].hold) { in.down |= evs[i].keys & ~(1u << 31); in.held |= evs[i].keys & ~(1u << 31); if (evs[i].keys & (1u << 31)) { in.touchDown = in.touching = true; in.tx = evs[i].tx; in.ty = evs[i].ty; } }
     f.top.n = f.bot.n = 0;
     app_frame(&in, 1 / 60.f, &f);
     if (f.top.n > maxTop) maxTop = f.top.n; if (f.bot.n > maxBot) maxBot = f.bot.n;

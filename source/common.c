@@ -159,6 +159,19 @@ void game_icon(int g, float x, float y, float s, Col fg) {
   case G_ASTRO: shape(&MESH_STAR, x + u * .6f, y - u * .5f, s * .5f, .4f, fg, false, 0); shape(&MESH_TRI, x - u, y + u, u * 1.2f, -.7f, fg, false, 0); break;
   case G_BLOCKS: { static const int p[4][2] = {{-1, 0}, {0, 0}, {1, 0}, {0, -1}}; for (int k = 0; k < 4; k++) fill_rrect(x + p[k][0] * u - u / 2 + 1, y + p[k][1] * u + 1, u - 2, u - 2, u * .25f, fg); } break;
   case G_RUNNER: shape(&MESH_STAR, x - u * .6f, y - u * .6f, u * 1.6f, -.4f, fg, false, 0); shape(&MESH_X, x + u, y + u * .7f, u * 1.1f, 0, fg, false, 0); fill_rect(x - s * .45f, y + u * 1.4f, s * .9f, u * .35f, fg); break;
+  case G_BRICK: for (int k = 0; k < 6; k++) fill_rrect(x - u * 1.8f + (k % 3) * u * 1.25f, y - u * 1.6f + (k / 3) * u * .75f, u * 1.1f, u * .6f, u * .2f, fg);
+    fill_rrect(x - u, y + u * 1.4f, u * 2, u * .4f, u * .2f, fg); fill_circle(x + u * .4f, y + u * .6f, u * .35f, fg); break;
+  case G_MAZE: { float mx0 = x - u * .6f, r = u * 1.2f; for (int k = 0; k < 10; k++) { float a0 = .6f + k * ((float)M_PI * 2 - 1.2f) / 10, a1 = a0 + ((float)M_PI * 2 - 1.2f) / 10;
+      fill_tri3(mx0, y, mx0 + cosf(a0) * r, y + sinf(a0) * r, mx0 + cosf(a1) * r, y + sinf(a1) * r, fg); }
+    for (int k = 0; k < 2; k++) fill_rrect(x + u * .9f + k * u * .8f, y - u * .2f, u * .4f, u * .4f, u * .1f, fg); } break;
+  case G_CROSS: for (int k = 0; k < 3; k++) fill_rrect(x - u * 1.8f, y - u * 1.4f + k * u * 1.1f, u * 3.6f, u * .25f, u * .1f, fg);
+    fill_rrect(x - u * .2f, y - u * .9f, u * 1.4f, u * .65f, u * .2f, fg); shape(&MESH_TRI, x - u * .9f, y + u * 1.1f, u * 1.2f, -(float)M_PI / 2, fg, false, 0); break;
+  case G_CYCLE: fill_rect(x - u * 1.8f, y + u * .6f, u * 2.2f, u * .45f, fg); fill_rect(x + u * .2f, y - u * 1.4f, u * .45f, u * 2.45f, fg);
+    fill_rrect(x + u * .05f, y - u * 1.8f, u * .75f, u * .75f, u * .2f, fg); break;
+  case G_PINBALL: fill_circle(x, y - u * .8f, u * .7f, fg); fill_tri3(x - u * 1.8f, y + u * .9f, x - u * .3f, y + u * 1.6f, x - u * 1.8f, y + u * 1.3f, fg);
+    fill_tri3(x + u * 1.8f, y + u * .9f, x + u * .3f, y + u * 1.6f, x + u * 1.8f, y + u * 1.3f, fg); break;
+  case G_POP: for (int k = 0; k < 3; k++) fill_circle(x - u * .9f + k * u * .9f, y - u * .7f, u * .42f, fg); fill_circle(x - u * .45f, y + u * .05f, u * .42f, fg); fill_circle(x + u * .45f, y + u * .05f, u * .42f, fg);
+    fill_circle(x, y + u * 1.4f, u * .42f, fg); break;
   case G_SIMON: for (int k = 0; k < 4; k++) fill_rrect(x - u * 1.5f + (k % 2) * u * 1.6f, y - u * 1.5f + (k / 2) * u * 1.6f, u * 1.4f, u * 1.4f, u * .35f, fg); break;
   case G_SHOOT: shape(&MESH_TRI, x - u, y, u * 1.8f, 0, fg, false, 0); for (int k = 0; k < 3; k++) fill_rrect(x + u * .3f + k * u * .8f, y - u * .2f, u * .5f, u * .4f, u * .15f, fg); break;
   case G_RHYTHMG: stroke_rrect(x - u * 1.6f, y - u * 1.6f, u * 3.2f, u * 3.2f, u * 1.6f, u * .35f, fg); shape(&MESH_STAR, x, y, u * 1.6f, 0, fg, false, 0); break;

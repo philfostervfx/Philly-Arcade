@@ -3,18 +3,21 @@
 #include "app.h"
 #include "game.h"
 
-const GameDef *const GAMES[GAME_COUNT] = {&GAME_FLAPPY, &GAME_STACK, &GAME_SWEEP, &GAME_SNAKE, &GAME_PONG, &GAME_ASTRO, &GAME_BLOCKS, &GAME_RUNNER, &GAME_SIMON, &GAME_SHOOT, &GAME_RHYTHMG, &GAME_QUEST, &GAME_DATES, &GAME_ADVENT};
+const GameDef *const GAMES[GAME_COUNT] = {&GAME_FLAPPY, &GAME_STACK, &GAME_SWEEP, &GAME_SNAKE, &GAME_PONG, &GAME_ASTRO, &GAME_BLOCKS, &GAME_RUNNER, &GAME_SIMON, &GAME_BRICK, &GAME_MAZE, &GAME_CROSS, &GAME_CYCLE, &GAME_PINBALL, &GAME_POP, &GAME_SHOOT, &GAME_RHYTHMG, &GAME_QUEST, &GAME_DATES, &GAME_ADVENT};
 static const char *DESC[GAME_COUNT][2] = {
   {"FLAP THROUGH THE GAPS.", "GRAB POWER-UPS ON THE WAY."}, {"DROP THE BLOCK ON THE STACK.", "WHATEVER HANGS OVER IS GONE."},
   {"OPEN EVERY SQUARE", "WITHOUT HITTING AN X."}, {"EAT STARS, GROW LONGER.", "DON'T BITE YOURSELF."},
   {"YOU VS THE CPU.", "A STAR FOR A BALL."}, {"YOUR SHIP IS THE PLAY BUTTON.", "BREAK THE STARS."},
   {"FALLING BLOCKS. CLEAR LINES.", "DON'T LET THEM REACH THE TOP."}, {"RUN, JUMP THE X'S,", "DUCK THE TRIANGLES."},
   {"WATCH THE PATTERN,", "THEN PLAY IT BACK."},
+  {"BREAK THE WALL.", "DON'T DROP THE STAR."}, {"EAT EVERY DOT.", "THE X'S ARE COMING."},
+  {"HOP ACROSS THE ROADS.", "RIDE LOGS. KEEP MOVING."}, {"LEAVE A WALL BEHIND YOU.", "LAST RIDER STANDING WINS."},
+  {"FLIPPERS, BUMPERS, TARGETS.", "HIT ALL THREE TARGETS."}, {"MATCH THREE TO POP.", "DROP WHAT'S LEFT HANGING."},
   {"EVERY FLAP SHOOTS.", "BLAST YOUR OWN GAPS."}, {"FLAP ON THE BEAT.", "THREE SONGS. BUILD A COMBO."},
   {"A DUNGEON OF COLUMNS.", "FLY, FIGHT, LEVEL UP."}, {"THREE COLUMNS TO DATE.", "EVERY FLIGHT IS A DATE."},
   {"A TEXT ADVENTURE.", "FIND THE GOLDEN FLAP."},
 };
-static const char *SHORT[GAME_COUNT] = {"FLAPPY", "STACK", "SWEEPER", "SNAKE", "PONG", "ASTEROIDS", "BLOCKS", "RUNNER", "SIMON", "SHOOTER", "RHYTHM", "QUEST", "DATES", "ADVENTURE"};
+static const char *SHORT[GAME_COUNT] = {"FLAPPY", "STACK", "SWEEPER", "SNAKE", "PONG", "ASTEROIDS", "BLOCKS", "RUNNER", "SIMON", "BREAKER", "MAZE", "CROSSER", "CYCLES", "PINBALL", "POP", "SHOOTER", "RHYTHM", "QUEST", "DATES", "ADVENTURE"};
 
 enum { ST_MENU, ST_GAME, ST_PAUSE, ST_SETTINGS, ST_CREDITS, ST_UNLOCKS, ST_TITLE, ST_AWARDS, ST_STATS, ST_MODES, ST_RESULTS, ST_PRIZES, ST_DAILY };
 static int state = ST_TITLE, lastGame = 0, gameId = 0, pauseSel = 0, menuBtn = 0, modeSel = 0, lastMode[GAME_COUNT];
@@ -153,7 +156,7 @@ static void menu_bottom(void) {
   if (g > 0) shape(&MESH_TRI, 16, 15, 14, (float)M_PI, bg, false, 0); if (g < GAME_COUNT - 1) shape(&MESH_TRI, BOT_W - 16, 15, 14, 0, bg, false, 0);
   if (game_locked(g)) { static const char *P[5] = {"THE SHOOTER", "THE RHYTHM GAME", "THE RPG", "THE DATING SIM", "THE TEXT ADVENTURE"};
     text_at("LOCKED. FINISH", 14, 40, 2, ink); snprintf(b, sizeof b, "%s IN FLAPPY STORY.", P[g - G_SHOOT]); text_at(b, 14, 58, minf(2, 292.f / text_width(b)), ink); }
-  else { text_at(DESC[g][0], 14, 40, 2, ink); text_at(DESC[g][1], 14, 58, 2, ink); }
+  else { text_at(DESC[g][0], 14, 40, minf(2, 292.f / text_width(DESC[g][0])), ink); text_at(DESC[g][1], 14, 58, minf(2, 292.f / text_width(DESC[g][1])), ink); }
   int left = unlocks_left(g); if (left) snprintf(b, sizeof b, "%d UNLOCK%s LEFT", left, left > 1 ? "S" : ""); else snprintf(b, sizeof b, "BEST %d", best_any(g));
   fill_rrect(14, 80, 142, 24, 12, ink); text_c(b, 85, 92, 1, bg, NULL);
   snprintf(b, sizeof b, "PLAYED %d", PLAYED[g]); fill_rrect(164, 80, 142, 24, 12, ink); text_c(b, 235, 92, 1, bg, NULL);
@@ -168,15 +171,16 @@ static void menu_bottom(void) {
 /* ---------------- tickets: every run pays out, the prize counter spends them ---------------- */
 static int runTickets = 0; static bool runDaily = false;
 static int tickets_for(int g, int score) {
-  static const int DIV[GAME_COUNT] = {4, 4, 15, 3, 2, 400, 800, 80, 1, 15, 15, 120, 200, 200};
+  static const int DIV[GAME_COUNT] = {4, 4, 15, 3, 2, 400, 800, 80, 1, 4, 12, 3, 3, 60, 8, 15, 15, 120, 200, 200};
   if (score <= 0) return 1; int t = 1 + score / DIV[g]; return t > 60 ? 60 : t;
 }
 /* ---------------- daily challenge: one game, one mode, one target, the same for everyone on that day ---------------- */
 typedef struct { int game, mode, target; } Daily;
 static Daily daily_today(void) {
-  uint32_t h = (uint32_t)plat_day() * 2654435761u + 977; Daily c; c.game = (h >> 7) % 9;
+  uint32_t h = (uint32_t)plat_day() * 2654435761u + 977; Daily c; c.game = (h >> 7) % FIRST_GENRE;
   h = h * 1103515245u + 12345; int nm = c.game == G_FLAPPY ? 3 : mode_count(c.game); c.mode = (h >> 9) % nm;
-  static const int T[9][3] = {{15, 15, 10}, {20, 25, 15}, {40, 80, 150}, {15, 15, 12}, {8, 8, 20}, {2000, 3000, 1500}, {1500, 2000, 3000}, {500, 400, 500}, {7, 6, 6}};
+  static const int T[FIRST_GENRE][3] = {{15, 15, 10}, {20, 25, 15}, {40, 80, 150}, {15, 15, 12}, {8, 8, 20}, {2000, 3000, 1500}, {1500, 2000, 3000}, {500, 400, 500}, {7, 6, 6},
+    {50, 25, 60}, {200, 150, 200}, {40, 40, 40}, {30, 20, 30}, {1500, 800, 2500}, {60, 60, 60}};
   h = h * 1103515245u + 12345; float k = .8f + ((h >> 10) % 100) / 100.f * .6f; c.target = (int)(T[c.game][c.mode] * k); if (c.target < 2) c.target = 2;
   return c;
 }
@@ -423,6 +427,12 @@ static const Credit CREDITS[GAME_COUNT] = {
   {"PHILLY BLOCKS", "TETRIS", "ALEXEY PAJITNOV", "1984"},
   {"PHILLY RUNNER", "THE CHROME DINO GAME", "SEBASTIEN GABRIEL, ALAN BETTES AND EDWARD JUNG (GOOGLE)", "2014"},
   {"PHILLY SIMON", "SIMON", "RALPH BAER AND HOWARD MORRISON (MILTON BRADLEY)", "1978"},
+  {"PHILLY BREAKER", "BREAKOUT", "NOLAN BUSHNELL, STEVE BRISTOW AND STEVE WOZNIAK (ATARI)", "1976"},
+  {"PHILLY MAZE", "PAC-MAN", "TORU IWATANI (NAMCO)", "1980"},
+  {"PHILLY CROSSER", "FROGGER AND CROSSY ROAD", "KONAMI AND HIPSTER WHALE", "1981 / 2014"},
+  {"PHILLY CYCLES", "TRON (THE LIGHT CYCLES)", "BALLY MIDWAY, AFTER STEVEN LISBERGER'S FILM", "1982"},
+  {"PHILLY PINBALL", "HUMPTY DUMPTY (THE FIRST FLIPPERS)", "HARRY MABS (GOTTLIEB)", "1947"},
+  {"PHILLY POP", "PUZZLE BOBBLE", "TAITO", "1994"},
   {"PHILLY SHOOTER", "GRADIUS AND R-TYPE", "KONAMI AND IREM, AND EVERY SIDE-SCROLLING SHOOTER", "1985 / 1987"},
   {"PHILLY RHYTHM", "PARAPPA THE RAPPER", "MASAYA MATSUURA (NANAON-SHA)", "1996"},
   {"PHILLY QUEST", "DRAGON QUEST", "YUJI HORII (ENIX)", "1986"},
@@ -433,7 +443,7 @@ static void credits_update(const Input *in) {
   int p = creditSel;
   if (in->down & (K_DOWN | K_RIGHT)) creditSel = (creditSel + 1) % GAME_COUNT;
   if (in->down & (K_UP | K_LEFT)) creditSel = (creditSel + GAME_COUNT - 1) % GAME_COUNT;
-  for (int i = 0; i < GAME_COUNT; i++) if (hit(in, 6 + (i % 3) * 104, 34 + (i / 3) * 28, 100, 26)) creditSel = i;
+  for (int i = 0; i < GAME_COUNT; i++) if (hit(in, 4 + (i % 4) * 78, 34 + (i / 4) * 28, 76, 26)) creditSel = i;
   if (p != creditSel) sfx(SFX_MOVE);
   if ((in->down & (K_B | K_START)) || footer_hit(in) == 1) { go(ST_SETTINGS); sfx(SFX_BACK); }
 }
@@ -452,9 +462,9 @@ static void credits_top(void) {
 }
 static void credits_bottom(void) {
   Col ink = cINK(), pk = cPINK(); bot_head("CREDITS", NULL);
-  for (int i = 0; i < GAME_COUNT; i++) { float x = 6 + (i % 3) * 104, y = 34 + (i / 3) * 28; bool s = i == creditSel;
-    if (s) fill_rrect(x, y, 100, 26, 8, pk); else stroke_rrect(x + 1, y + 1, 98, 24, 8, 2, ink);
-    Col tc = s ? on(pk) : ink; game_icon(i, x + 16, y + 13, 18, tc); text_at(SHORT[i], x + 30, y + 10, minf(1, 66.f / text_width(SHORT[i])), tc); }
+  for (int i = 0; i < GAME_COUNT; i++) { float x = 4 + (i % 4) * 78, y = 34 + (i / 4) * 28; bool s = i == creditSel;
+    if (s) fill_rrect(x, y, 76, 26, 8, pk); else stroke_rrect(x + 1, y + 1, 74, 24, 8, 2, ink);
+    Col tc = s ? on(pk) : ink; game_icon(i, x + 12, y + 13, 14, tc); float u = minf(1, 52.f / text_width(SHORT[i])); text_at(SHORT[i], x + 22, y + 13 - 3.5f * u, u, tc); }
   text_c(CREDITS[creditSel].orig, BOT_W / 2, 186, minf(2, 300.f / text_width(CREDITS[creditSel].orig)), ink, NULL);
   text_c(CREDITS[creditSel].year, BOT_W / 2, 203, 1, ink, NULL);
   footer("", "BACK");
@@ -501,6 +511,13 @@ static void preview_scene(float t) {
 }
 void player_shape(int sh, float x, float y, float s, float ang, Col c) {
   if (sh == 0) shape(&MESH_STAR, x, y, s, ang, c, false, 0);
+  else if (sh == 5) fill_circle(x, y, s * .38f, c);
+  else if (sh == 6) shape(&MESH_DIAMOND, x, y, s * .9f, ang, c, false, 0);
+  else if (sh == 7) { fill_circle(x, y, s * .4f, c); fill_circle(x, y, s * .22f, cBG()); }
+  else if (sh == 8) { pen_save(); pen_translate(x, y); pen_rotate(ang); fill_rrect(-s * .4f, -s * .13f, s * .8f, s * .26f, s * .08f, c); fill_rrect(-s * .13f, -s * .4f, s * .26f, s * .8f, s * .08f, c); pen_restore(); }
+  else if (sh == 9) shape(&MESH_HOURGLASS, x, y, s * .85f, ang, c, false, 0);
+  else if (sh == 10) { pen_save(); pen_translate(x, y); pen_rotate(ang); float r = s * .2f; fill_circle(-r, -r * .4f, r * 1.05f, c); fill_circle(r, -r * .4f, r * 1.05f, c);
+    fill_tri3(-r * 2, -r * .1f, r * 2, -r * .1f, 0, r * 2.1f, c); pen_restore(); }
   else if (sh == 4) { pen_save(); pen_translate(x, y); pen_rotate(ang); fill_rrect(-s * .3f, -s * .3f, s * .6f, s * .6f, s * .13f, c); pen_restore(); }
   else shape(sh == 1 ? &MESH_X : sh == 2 ? &MESH_TRI : &MESH_BOLT, x, y, s * (sh == 1 ? .8f : .9f), sh == 2 ? (ang == 0 ? 0 : -.25f + .2f * sinf(T * 3)) : ang, c, false, 0);
 }

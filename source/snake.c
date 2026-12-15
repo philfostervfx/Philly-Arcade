@@ -43,10 +43,10 @@ static void die(const char *why) {
   best_submit(G_SNAKE, st.score); hist_push(G_SNAKE, st.score); settings_save();
 }
 static void turn(int d) {
+  if (st.mode == M_READY) { st.mode = M_PLAY; PLAYED[G_SNAKE]++; }   /* any direction starts, even the one you face */
   int last = st.nq ? st.q[st.nq - 1] : st.dir;
   if (d == last || (d + 2) % 4 == last) return;
   if (st.nq < 2) st.q[st.nq++] = d;
-  if (st.mode == M_READY) { st.mode = M_PLAY; PLAYED[G_SNAKE]++; }
 }
 static float speed(void) {           /* steps per second */
   float s = MODE == 2 ? 11 : minf(15, 7 + st.eaten * .18f);
