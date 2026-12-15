@@ -209,6 +209,7 @@ int unlock_price_full(int i);
 int unlock_price(int i) { int p = unlock_price_full(i); return ptree(PT_BARGAIN) ? p * 4 / 5 : p; }
 int unlock_price_full(int i) { const Unlock *u = &UNLOCKS[i]; if (u->game == -4) return u->need; if (u->game == -3) return 150; if (u->game == -1) return 50;
   return u->kind == UK_SHAPE ? 90 : u->kind <= UK_BG ? 60 : 75; }
+void unlock_give(int i) { if (i >= 0 && i < UNLOCK_COUNT) { UNLOCKED |= 1ull << i; settings_save(); } }
 bool unlock_has(int i) { return UNLOCKS[i].game == -2 || (UNLOCKED >> i & 1ull); }
 bool unlock_buy(int i) { if (unlock_has(i) || STAT[STT_TICKETS] < unlock_price(i)) return false; STAT[STT_TICKETS] -= unlock_price(i); UNLOCKED |= 1ull << i; settings_save(); return true; }
 int unlocks_left(int g) { int n = 0; for (int i = 0; i < UNLOCK_COUNT; i++) if (UNLOCKS[i].game == g && !(UNLOCKED >> i & 1ull)) n++; return n; }

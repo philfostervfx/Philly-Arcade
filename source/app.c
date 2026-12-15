@@ -19,7 +19,7 @@ static const char *DESC[GAME_COUNT][2] = {
 };
 static const char *SHORT[GAME_COUNT] = {"FLAPPY", "STACK", "SWEEPER", "SNAKE", "PONG", "ASTEROIDS", "BLOCKS", "RUNNER", "SIMON", "BREAKER", "MAZE", "CROSSER", "CYCLES", "PINBALL", "POP", "SHOOTER", "RHYTHM", "QUEST", "DATES", "ADVENTURE"};
 
-enum { ST_MENU, ST_GAME, ST_PAUSE, ST_SETTINGS, ST_CREDITS, ST_UNLOCKS, ST_TITLE, ST_AWARDS, ST_STATS, ST_MODES, ST_RESULTS, ST_PRIZES, ST_DAILY, ST_SKILLS, ST_HISCORE };
+enum { ST_MENU, ST_GAME, ST_PAUSE, ST_SETTINGS, ST_CREDITS, ST_UNLOCKS, ST_TITLE, ST_AWARDS, ST_STATS, ST_MODES, ST_RESULTS, ST_PRIZES, ST_DAILY, ST_SKILLS, ST_HISCORE, ST_CLAW };
 static int state = ST_TITLE, lastGame = 0, gameId = 0, pauseSel = 0, menuBtn = 0, modeSel = 0, lastMode[GAME_COUNT];
 static float T = 0, carX = 0, stateT = 0, overT = 0, colorT = 0;
 static bool dirty = false;
@@ -480,12 +480,112 @@ static void skills_bottom(void) {
   footer("LEARN", "BACK"); text_at("X: SWITCH TREE", 120, 225, 1, bg);
 }
 
+/* ---------------- the claw machine ----------------
+   30 tickets a go. Move the claw, drop it, and whatever it holds onto by the time it reaches the chute is yours:
+   a roll of tickets, an XP pack, or (rarely) a mystery capsule with something you haven't unlocked yet. */
+#define CLAW_COST 30
+#define PIT_Y 520.f
+#define CHUTE_X 880.f
+enum { CK_TIX, CK_BIGTIX, CK_XP, CK_MYSTERY, CK_KINDS };
+typedef struct { float x, y, vy; int kind; } ClawItem;
+enum { CL_IDLE, CL_AIM, CL_DROP, CL_GRAB, CL_LIFT, CL_CARRY, CL_OPEN };
+static struct { int phase; float x, y, t, aimT; int held; ClawItem it[9]; char last[48]; bool init; } CL;
+static int prize_list(int *out);
+static int claw_kind(void) { float r = frand(); return r < .07f ? CK_MYSTERY : r < .25f ? CK_BIGTIX : r < .5f ? CK_XP : CK_TIX; }
+static void claw_open(void) {
+  if (!CL.init) { CL.init = true; for (int i = 0; i < 9; i++) CL.it[i] = (ClawItem){120 + i * 76 + frand() * 20, PIT_Y, 0, claw_kind()}; snprintf(CL.last, sizeof CL.last, "GOOD LUCK"); }
+  CL.phase = CL_IDLE; CL.x = 400; CL.y = 110; CL.held = -1; go(ST_CLAW); sfx(SFX_SELECT);
+}
+static void claw_win(int i) {
+  ClawItem *c = &CL.it[i]; int L[64], n = prize_list(L);
+  switch (c->kind) {
+    case CK_TIX: { int t = 20 + irand(30); STAT[STT_TICKETS] += t; snprintf(CL.last, sizeof CL.last, "%d TICKETS", t); } break;
+    case CK_BIGTIX: { int t = 80 + irand(70); STAT[STT_TICKETS] += t; snprintf(CL.last, sizeof CL.last, "BIG ROLL: %d TICKETS", t); } break;
+    case CK_XP: STAT[STT_XP] += 120; snprintf(CL.last, sizeof CL.last, "XP PACK: +120 XP"); break;
+    default: if (n) { int u = L[irand(n)]; unlock_give(u); static const char *K[UK_KINDS] = {"COLOR", "BACKGROUND", "SHAPE", "BURSTS", "WIPE"};
+        snprintf(CL.last, sizeof CL.last, "MYSTERY: %s %s", unlock_name(u), K[UNLOCKS[u].kind]); }
+      else { STAT[STT_TICKETS] += 200; snprintf(CL.last, sizeof CL.last, "MYSTERY: 200 TICKETS"); } break;
+  }
+  if (toastN < 12) snprintf(toastQ[toastN++], 48, "YOU WON: %s", CL.last);
+  sfx(SFX_CLEAR); settings_save();
+  *c = (ClawItem){140 + frand() * 640, -40, 0, claw_kind()};   /* a new prize drops into the pit */
+}
+static void claw_update(const Input *in, float dt) {
+  CL.t += dt;
+  for (int i = 0; i < 9; i++) { ClawItem *c = &CL.it[i]; if (i == CL.held) continue; if (c->y < PIT_Y) { c->vy += 1400 * dt; c->y = minf(PIT_Y, c->y + c->vy * dt); if (c->y >= PIT_Y) c->vy = 0; } }
+  if (CL.phase == CL_IDLE) {
+    if ((in->down & (K_B | K_START)) || footer_hit(in) == 1) { go(ST_PRIZES); sfx(SFX_BACK); return; }
+    if ((in->down & K_A) || footer_hit(in) == 2) {
+      if (STAT[STT_TICKETS] < CLAW_COST) { sfx(SFX_BACK); if (toastN < 12) snprintf(toastQ[toastN++], 48, "A GO COSTS %d TICKETS", CLAW_COST); return; }
+      STAT[STT_TICKETS] -= CLAW_COST; settings_save(); CL.phase = CL_AIM; CL.aimT = 10; sfx(SFX_GRAB); }
+    return;
+  }
+  if (CL.phase == CL_AIM) {
+    float mv = ((in->held & K_RIGHT) ? 1.f : 0.f) - ((in->held & K_LEFT) ? 1.f : 0.f); CL.x = clampf(CL.x + mv * 330 * dt, 110, 800);
+    if (in->touching) CL.x = clampf(CL.x + (in->tx / (float)BOT_W * 690 + 110 - CL.x) * minf(1, dt * 8), 110, 800);
+    CL.aimT -= dt;
+    if ((in->down & (K_A | K_DOWN)) || footer_hit(in) == 2 || (in->touchUp && in->ty < 200) || CL.aimT <= 0) { CL.phase = CL_DROP; sfx(SFX_DROP); }
+    return;
+  }
+  if (CL.phase == CL_DROP) { CL.y += 360 * dt; bool touch = CL.y >= PIT_Y - 30;
+    for (int i = 0; i < 9; i++) if (fabsf(CL.it[i].x - CL.x) < 34 && CL.y >= CL.it[i].y - 34) touch = true;
+    if (touch) { CL.phase = CL_GRAB; CL.t = 0; } return; }
+  if (CL.phase == CL_GRAB) { if (CL.t > .4f) {
+      int best = -1; float bd = 1e9f; for (int i = 0; i < 9; i++) { float d = fabsf(CL.it[i].x - CL.x); if (d < 46 && d < bd && CL.it[i].y > CL.y - 10) { bd = d; best = i; } }
+      if (best >= 0 && frand() < 1 - bd / 46 * .55f) { CL.held = best; sfx(SFX_GRAB); } else sfx(SFX_BLIP);
+      CL.phase = CL_LIFT; } return; }
+  if (CL.phase == CL_LIFT) { CL.y -= 300 * dt; if (CL.held >= 0) { CL.it[CL.held].x = CL.x; CL.it[CL.held].y = CL.y + 40; }
+    if (CL.y <= 110) { CL.y = 110; CL.phase = CL.held >= 0 ? CL_CARRY : CL_IDLE; if (CL.held < 0) snprintf(CL.last, sizeof CL.last, "SO CLOSE. TRY AGAIN"); } return; }
+  if (CL.phase == CL_CARRY) { CL.x += 260 * dt; ClawItem *c = &CL.it[CL.held]; c->x = CL.x; c->y = CL.y + 40;
+    if (frand() < dt * .45f) { int i = CL.held; CL.held = -1; CL.phase = CL_OPEN; CL.t = 0;
+      if (c->x > 800) { claw_win(i); return; }   /* it slipped, but into the chute: still yours */
+      c->vy = 0; snprintf(CL.last, sizeof CL.last, "IT SLIPPED!"); sfx(SFX_DROP); return; }
+    if (CL.x >= CHUTE_X) { int i = CL.held; CL.held = -1; claw_win(i); CL.phase = CL_OPEN; CL.t = 0; } return; }
+  if (CL.phase == CL_OPEN) { if (CL.t > .5f) { CL.x += (400 - CL.x) * minf(1, dt * 4); if (fabsf(CL.x - 400) < 4) CL.phase = CL_IDLE; } }
+}
+static void claw_item(const ClawItem *c, float x, float y) {
+  Col ink = cINK();
+  switch (c->kind) {
+    case CK_TIX: fill_rrect(x - 26, y - 18, 52, 36, 6, cPINK()); text_c("TIX", x, y, 2, ink, NULL); break;
+    case CK_BIGTIX: fill_circle(x, y, 30, cPINK()); fill_circle(x, y, 14, cBG()); break;
+    case CK_XP: fill_rrect(x - 28, y - 22, 56, 44, 10, cBLUE()); text_c("XP", x, y, 2.6f, ink, NULL); break;
+    default: fill_circle(x, y, 28, rgb(C_YEL)); fill_circle(x, y + 6, 28, cPINK()); fill_rect(x - 28, y - 2, 56, 6, ink); text_c("?", x, y - 12, 2.4f, ink, NULL); break;
+  }
+}
+static void claw_top(void) {
+  Col ink = cINK(), bg = cBG(), pk = cPINK(), bl = cBLUE(); char b[32];
+  backdrop(T * 12, 0); snprintf(b, sizeof b, "%d", STAT[STT_TICKETS]); top_bar("CLAW MACHINE", b);
+  /* the cabinet and glass */
+  pen_depth(Z_BACK, 0); fill_rrect(40, 70, 920, 540, 30, ink); fill_rect(70, 96, 860, 470, mix(bg, bl, .25f));
+  for (int i = 0; i < 6; i++) fill_rect(100 + i * 150, 96, 10, 470, mix(bg, bl, .12f));
+  /* the chute */
+  fill_rect(830, 380, 100, 190, ink); fill_rect(820, 370, 10, 200, mix(ink, bg, .3f)); text_c("PRIZE", 880, 470, 2.6f, rgb(C_YEL), NULL);
+  for (int i = 0; i < 9; i++) if (i != CL.held) { pen_depth(Z_MID, 0); claw_item(&CL.it[i], CL.it[i].x, CL.it[i].y); }
+  /* the claw: rail, cable, head, prongs */
+  pen_depth(Z_MID + .02f, 0); fill_rect(70, 96, 860, 12, mix(ink, bg, .4f)); fill_rect(CL.x - 3, 100, 6, CL.y - 100, ink);
+  float open = (CL.phase == CL_DROP || CL.phase == CL_IDLE || CL.phase == CL_AIM || (CL.phase == CL_OPEN && CL.t < .3f)) ? 1 : CL.phase == CL_GRAB ? 1 - minf(1, CL.t / .3f) : 0;
+  pen_depth(Z_PLAYER, 0); fill_rrect(CL.x - 26, CL.y - 10, 52, 22, 8, pk);
+  for (int s = -1; s <= 1; s += 2) { float a = s * (.25f + open * .55f); fill_tri3(CL.x + s * 18, CL.y + 8, CL.x + s * 26, CL.y + 8, CL.x + s * 22 + sinf(a) * 44, CL.y + 8 + cosf(a) * 44, ink); }
+  if (CL.held >= 0) { pen_depth(Z_PLAYER + .01f, 0); claw_item(&CL.it[CL.held], CL.it[CL.held].x, CL.it[CL.held].y); }
+  if (CL.phase == CL_AIM) { snprintf(b, sizeof b, "%d", (int)ceilf(CL.aimT)); pen_depth(Z_POP, 0); text_c(b, 140, 150, 6, rgb(C_YEL), &ink); }
+}
+static void claw_bottom(void) {
+  Col ink = cINK(), pk = cPINK(); char b[48]; snprintf(b, sizeof b, "%d TICKETS", STAT[STT_TICKETS]); bot_head("CLAW", b);
+  text_c(CL.last, BOT_W / 2, 52, minf(2, 300.f / text_width(CL.last)), ink, NULL);
+  const char *h = CL.phase == CL_IDLE ? "A: PLAY" : CL.phase == CL_AIM ? "LEFT/RIGHT OR DRAG, A TO DROP" : "...";
+  text_c(h, BOT_W / 2, 84, minf(1.6f, 300.f / text_width(h)), ink, NULL);
+  fill_rrect(14, 110, 292, 60, 18, CL.phase == CL_IDLE ? pk : tint(.25f)); snprintf(b, sizeof b, "PLAY  %d TICKETS", CLAW_COST); text_c(b, BOT_W / 2, 140, 2.4f, CL.phase == CL_IDLE ? on(pk) : ink, NULL);
+  text_c("TICKETS, XP PACKS, AND RARE MYSTERY CAPSULES", BOT_W / 2, 190, 1, ink, NULL);
+  footer(CL.phase == CL_IDLE ? "PLAY" : "DROP", CL.phase == CL_IDLE ? "BACK" : NULL);
+}
+
 /* ---------------- the prize counter ---------------- */
 static int prize_list(int *out) { int n = 0; for (int i = 0; i < UNLOCK_COUNT; i++) if (!unlock_has(i)) out[n++] = i; return n; }
 static const char *KINDN[UK_KINDS] = {"COLOR", "BACKGROUND", "SHAPE", "BURSTS", "WIPE"};
 static void prizes_update(const Input *in) {
   int L[64], n = prize_list(L); if (buyT > 0) buyT -= .016f;
   if ((in->down & (K_B | K_START)) || footer_hit(in) == 1) { go(ST_MENU); sfx(SFX_BACK); return; }
+  if ((in->down & K_X) || hit(in, 160, 0, 160, 30)) { claw_open(); return; }
   if (!n) return;
   if (prizeSel >= n) prizeSel = n - 1;
   int p = prizeSel;
@@ -524,7 +624,7 @@ static void prizes_bottom(void) {
     text_at(unlock_name(i), 14, y + 5, 2, tc); text_at(KINDN[UNLOCKS[i].kind], 14, y + 22, 1, tc);
     snprintf(b, sizeof b, "%d", unlock_price(i)); text_at(b, 300 - text_width(b) * 2, y + 10, 2, can ? tc : tint(.5f)); }
   if (!n) text_c("NOTHING LEFT TO BUY", BOT_W / 2, 120, 2, ink, NULL);
-  footer(n ? "BUY" : "", "BACK");
+  footer(n ? "BUY" : "", "BACK"); text_at("X: CLAW", 110, 225, 1, cBG());
 }
 
 /* ---------------- modes ---------------- */
@@ -593,6 +693,15 @@ static void results_top(void) {
   pen_depth(Z_PLAYER, 0); text_c(b, VW / 2, 270, minf(22, 900.f / text_width(b)) * (.6f + .4f * k), ink, NULL);
   if (newBest) { if (fmodf(T, 1) < .8f) pill("NEW BEST!", 420, 6, pk, ink); }
   else { snprintf(b, sizeof b, "BEST %d", BESTM[gameId][MODE]); pen_depth(Z_MID, 0); text_c(b, VW / 2, 420, 5, ink, NULL); }
+  /* the ticket stream: tickets feed out of a slot, the counter ticking up */
+  { float t = stateT, rate = maxf(8, runTickets / 2.f); int shown = (int)minf(runTickets, t * rate); static int lastShown = 0;
+    if (shown != lastShown && shown > 0 && shown % 2 == 0) sfx(SFX_BLIP); lastShown = shown;
+    float sx = 880; pen_depth(Z_MID, 0); fill_rrect(sx - 60, 84, 120, 30, 10, ink); fill_rect(sx - 40, 106, 80, 6, rgb(C_RED));
+    int n = (int)minf(12, shown); float flow = fmodf(t * rate * 26, 26);
+    for (int i = 0; i < n; i++) { float y = 114 + i * 26 + (shown < runTickets ? flow : 0); if (y > VH - 20) break; float sw = sinf(i * .9f + t * 2) * 6;
+      pen_depth(Z_PLAYER, 0); fill_rrect(sx - 34 + sw, y, 68, 22, 4, pk); pen_depth(Z_PLAYER + .01f, 0); fill_circle(sx - 34 + sw, y + 11, 5, cBG()); fill_circle(sx + 34 + sw, y + 11, 5, cBG());
+      text_c("ADMIT", sx + sw, y + 11, 1.4f, on(pk), NULL); }
+    snprintf(b, sizeof b, "+%d", shown); pen_depth(Z_POP, 0); text_c(b, sx - 130, 99, 4, ink, NULL); }
 }
 static void results_bottom(void) {
   Col ink = cINK(), bg = cBG(), pk = cPINK(); char b[64];
@@ -1046,6 +1155,7 @@ void app_frame(const Input *in0, float dt, Frame *f) {
   switch (state) {
     case ST_MENU: menu_update(&in, f); if (state == ST_MENU) attract_step(dt); else demoG = -1; break;
     case ST_HISCORE: hiscore_update(&in); break;
+    case ST_CLAW: claw_update(&in, dt); break;
     case ST_MODES: modes_update(&in); break;
     case ST_UNLOCKS: unlocks_update(&in); break;
     case ST_TITLE: title_update(&in); break;
@@ -1091,6 +1201,7 @@ void app_frame(const Input *in0, float dt, Frame *f) {
   switch (state) {
     case ST_MENU: cabinet_room(); break;
     case ST_HISCORE: hiscore_top(); break;
+    case ST_CLAW: claw_top(); break;
     case ST_MODES: modes_top(); break;
     case ST_SETTINGS: settings_top(); break;
     case ST_CREDITS: credits_top(); break;
@@ -1127,6 +1238,7 @@ void app_frame(const Input *in0, float dt, Frame *f) {
     case ST_PRIZES: prizes_bottom(); break;
     case ST_DAILY: daily_bottom(); break;
     case ST_HISCORE: hiscore_bottom(); break;
+    case ST_CLAW: claw_bottom(); break;
     case ST_SKILLS: skills_bottom(); break;
     case ST_GAME: GAMES[gameId]->draw_bottom(); pause_button(); break;
     case ST_PAUSE: pause_bottom(); break;

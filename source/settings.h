@@ -50,6 +50,7 @@ const char *unlock_need(int i, char *buf, int n);
 int unlock_total(void);
 const char *unlock_name(int i);
 int unlock_price(int i); bool unlock_has(int i); bool unlock_buy(int i);   /* the prize counter */
+void unlock_give(int i);                 /* the claw machine's mystery capsule */
 int unlocks_left(int game);             /* score unlocks still to earn in this game */
 int unlock_next(int game);              /* the closest locked score unlock for this game, or -1 */
 
