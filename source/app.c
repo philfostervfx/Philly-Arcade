@@ -19,7 +19,7 @@ static const char *DESC[GAME_COUNT][2] = {
 };
 static const char *SHORT[GAME_COUNT] = {"FLAPPY", "STACK", "SWEEPER", "SNAKE", "PONG", "ASTEROIDS", "BLOCKS", "RUNNER", "SIMON", "BREAKER", "MAZE", "CROSSER", "CYCLES", "PINBALL", "POP", "SHOOTER", "RHYTHM", "QUEST", "DATES", "ADVENTURE"};
 
-enum { ST_MENU, ST_GAME, ST_PAUSE, ST_SETTINGS, ST_CREDITS, ST_UNLOCKS, ST_TITLE, ST_AWARDS, ST_STATS, ST_MODES, ST_RESULTS, ST_PRIZES, ST_DAILY, ST_SKILLS };
+enum { ST_MENU, ST_GAME, ST_PAUSE, ST_SETTINGS, ST_CREDITS, ST_UNLOCKS, ST_TITLE, ST_AWARDS, ST_STATS, ST_MODES, ST_RESULTS, ST_PRIZES, ST_DAILY, ST_SKILLS, ST_HISCORE };
 static int state = ST_TITLE, lastGame = 0, gameId = 0, pauseSel = 0, menuBtn = 0, modeSel = 0, lastMode[GAME_COUNT];
 static float T = 0, carX = 0, stateT = 0, overT = 0, colorT = 0;
 static bool dirty = false;
@@ -94,6 +94,164 @@ static void begin_game(void) {
 }
 static void to_menu(void) { settings_apply(); music(false); music_track(0); STORY_NOQUIT = false; STORY_EXIT = 0; settings_save(); go(ST_MENU); menuBtn = 0; music(SET[S_MUSIC] > 0); }
 
+/* ---------------- attract mode: the picked cabinet plays itself ----------------
+   The game runs with made-up input while DEMO is set, so nothing it does is saved, scored, counted or heard.
+   PLAYED and LIVE are put back after every step, since games change those directly. */
+static int demoG = -1; static float demoT = 0, demoOverT = 0;
+static Input demo_input(int g, float t) {
+  Input in; memset(&in, 0, sizeof in);
+  uint32_t h = (uint32_t)(t * 2.2f) * 2654435761u + g * 97u; static const uint32_t D[4] = {K_RIGHT, K_DOWN, K_LEFT, K_UP};
+  in.held = D[(h >> 9) % 4];
+  if (g == G_PINBALL) in.held = ((h >> 5) & 1 ? K_L : 0) | ((h >> 6) & 1 ? K_R : 0) | ((h >> 7) % 5 == 0 ? K_B : 0);
+  static float lastA = 0, lastD = 0; static uint32_t lastHeld;
+  if (t - lastA > .32f + ((h >> 3) % 5) * .06f || t < lastA) { in.down |= K_A; lastA = t; }
+  if (in.held != lastHeld || t - lastD > .6f || t < lastD) { in.down |= in.held & (K_RIGHT | K_DOWN | K_LEFT | K_UP); lastD = t; lastHeld = in.held; }
+  in.held |= in.down & K_A;
+  return in;
+}
+static void attract_step(float dt) {
+  int g = lastGame;
+  if (game_locked(g)) { demoG = -1; return; }
+  if (g != demoG) { demoG = g; demoT = 0; demoOverT = 0; DEMO = true; mode_set(g, 0); GAMES[g]->start(); DEMO = false; }
+  static int played[GAME_COUNT], live[GAME_COUNT];
+  memcpy(played, PLAYED, sizeof played); memcpy(live, LIVE, sizeof live);
+  DEMO = true; demoT += dt;
+  Input in = demo_input(g, demoT); GAMES[g]->update(&in, dt);
+  if (GAMES[g]->over()) { if ((demoOverT += dt) > 1.6f) { demoOverT = 0; GAMES[g]->start(); } }
+  DEMO = false;
+  memcpy(PLAYED, played, sizeof played); memcpy(LIVE, live, sizeof live);
+}
+/* the high score table, drawn in a box (game units) */
+static void hs_table(int g, int m, float x, float y, float w, float u, Col fg, int hl) {
+  char b[32];
+  for (int i = 0; i < HS_N; i++) { const HiScore *h = &HS[g][m][i]; Col c = i == hl && fmodf(T * 4, 2) < 1.3f ? cPINK() : fg;
+    snprintf(b, sizeof b, "%d.", i + 1); text_at(b, x, y + i * u * 11, u, c);
+    text_at(h->score ? h->ini : "---", x + u * 18, y + i * u * 11, u, c);
+    snprintf(b, sizeof b, h->score ? "%d" : "-", h->score); text_at(b, x + w - text_width(b) * u, y + i * u * 11, u, c); }
+}
+/* one arcade cabinet: marquee, screen, control panel, coin door. (x, base) = bottom centre; k = size.
+   The front cabinet's body is a ring around its screen, so the live picture drawn before it shows through. */
+#define CAB_W 330.f
+#define CAB_H 560.f
+#define SCR_W 270.f
+#define SCR_H 162.f
+static void cab_screen_rect(float x, float base, float k, float *sx, float *sy, float *sw, float *sh) { *sw = SCR_W * k; *sh = SCR_H * k; *sx = x - *sw / 2; *sy = base - CAB_H * k + 100 * k; }
+static void cabinet(int g, float x, float base, float k, float z, bool front) {
+  Col ink = cINK(), bg = cBG(), pk = cPINK(), bl = cBLUE(), body = front ? ink : mix(ink, bg, .25f);
+  float w = CAB_W * k, h = CAB_H * k, top = base - h, sx, sy, sw, sh; cab_screen_rect(x, base, k, &sx, &sy, &sw, &sh);
+  pen_depth(z, 0);
+  if (front) { fill_rrect(x - w / 2, top, w, sy - top + 2, 26 * k, body); fill_rect(x - w / 2, sy, sx - (x - w / 2), sh, body); fill_rect(sx + sw, sy, x + w / 2 - sx - sw, sh, body);
+    fill_rrect(x - w / 2, sy + sh - 2, w, base + 60 - sy - sh, 26 * k, body); pen_depth(z + .01f, 0); stroke_rrect(sx - 4 * k, sy - 4 * k, sw + 8 * k, sh + 8 * k, 12 * k, 6 * k, mix(ink, bg, .3f)); }
+  else fill_rrect(x - w / 2, top, w, h + 60, 26 * k, body);
+  /* marquee: lit, with the game's name */
+  float mh = 70 * k; Col mq = front ? (fmodf(T * 3, 6) < 5.6f ? pk : bl) : mix(pk, ink, .45f);
+  pen_depth(z + .01f, 0); fill_rrect(x - w / 2 + 12 * k, top + 10 * k, w - 24 * k, mh, 14 * k, mq);
+  text_c(SHORT[g], x, top + 10 * k + mh / 2, minf(5 * k, (w - 60 * k) / text_width(SHORT[g])), on(mq), NULL);
+  if (front) for (int i = 0; i < 12; i++) { float lx = x - w / 2 + 22 * k + i * (w - 44 * k) / 11; fill_circle(lx, top + 16 * k, 3 * k, fmodf(T * 6 + i, 2) < 1 ? rgb(C_YEL) : rgb(0xFFFFFF)); }
+  if (!front) { pen_depth(z + .02f, 0); fill_rrect(sx, sy, sw, sh, 10 * k, mix(bg, ink, .55f)); game_icon(g, x, sy + sh / 2, 90 * k, mix(bg, ink, .15f));
+    if (game_locked(g)) text_c("LOCKED", x, sy + sh - 20 * k, 3.4f * k, bg, NULL); }
+  /* control panel: a stick and two buttons */
+  float py = sy + sh + 40 * k;
+  pen_depth(z + .02f, 0); fill_rrect(x - w / 2 - 10 * k, py, w + 20 * k, 70 * k, 14 * k, mix(ink, bg, front ? .12f : .3f));
+  pen_depth(z + .04f, 0); fill_circle(x - 70 * k, py + 36 * k, 14 * k, ink); fill_rrect(x - 74 * k, py + 2 * k, 8 * k, 34 * k, 4 * k, ink); fill_circle(x - 70 * k, py + 4 * k, 12 * k, pk);
+  fill_circle(x + 40 * k, py + 34 * k, 15 * k, pk); fill_circle(x + 84 * k, py + 30 * k, 15 * k, bl);
+  /* coin door */
+  float cy = py + 110 * k; pen_depth(z + .02f, 0); fill_rrect(x - 60 * k, cy, 120 * k, 90 * k, 10 * k, mix(ink, bg, .2f));
+  pen_depth(z + .04f, 0); fill_rect(x - 32 * k, cy + 20 * k, 10 * k, 28 * k, rgb(C_RED)); fill_rect(x + 22 * k, cy + 20 * k, 10 * k, 28 * k, rgb(C_RED));
+  if (front && fmodf(T * 2, 2) < 1.3f) text_c("INSERT COIN", x, cy + 70 * k, 2.2f * k, rgb(C_YEL), NULL);
+}
+/* the picked game's live picture (or its high score table), squeezed into a screen rectangle */
+static void cabinet_screen(int g, float sx, float sy, float sw, float sh) {
+  Col ink = cINK(), bg = cBG(); float x = sx + sw / 2, k = sw / SCR_W;
+  pen_depth(Z_MID, 0); fill_rect(sx, sy, sw, sh, bg);
+  if (game_locked(g)) { text_c("LOCKED", x, sy + sh / 2, 4 * k, ink, NULL); return; }
+  if (fmodf(demoT, 14) > 10) {   /* attract cycle: play, then the high scores */
+    pen_depth(Z_MID + .02f, 0); fill_rect(sx, sy, sw, sh, ink); text_c("HIGH SCORES", x, sy + 22 * k, 2.4f * k, rgb(C_YEL), NULL);
+    hs_table(g, 0, sx + 40 * k, sy + 44 * k, sw - 80 * k, 1.8f * k, bg, -1); return; }
+  pen_save(); pen_translate(sx, sy); pen_scale(sw / VW, sh / VH); GAMES[g]->draw_top(); pen_restore();
+}
+#define FRONT_K .86f
+#define ROOM_BASE 600.f
+static void cabinet_room(void) {
+  Col ink = cINK(), bg = cBG(), pk = cPINK(), bl = cBLUE(), floorC = mix(bg, ink, .2f);
+  carX += (lastGame - carX) * minf(1, .016f * 12);
+  float fx = VW / 2 + (lastGame - carX) * 300, sx, sy, sw, sh; cab_screen_rect(fx, ROOM_BASE, FRONT_K, &sx, &sy, &sw, &sh);
+  /* the live picture first; the room is then drawn around it, so nothing it spills shows */
+  cabinet_screen(lastGame, sx, sy, sw, sh);
+  pen_depth(Z_MID + .05f, 0);
+  fill_rect(-300, -300, sx + 300, VH + 600, bg); fill_rect(sx + sw, -300, VW + 600, VH + 600, bg);
+  fill_rect(sx, -300, sw, sy + 300, bg); fill_rect(sx, sy + sh, sw, VH + 300, bg);
+  pen_depth(Z_MID + .06f, 0); fill_rect(-300, 470, VW + 600, 500, floorC);
+  for (int i = 0; i < 9; i++) { float lx = VW / 2 + (i - 4) * 260 - fmodf(carX * 300, 260); fill_tri3(lx - 4, 470, lx + 4, 470, VW / 2 + (lx - VW / 2) * 1.8f, 700, mix(bg, ink, .3f)); }
+  fill_rect(-300, 64, VW + 600, 8, pk); fill_rect(-300, 78, VW + 600, 4, bl);
+  for (int pass = 0; pass < 2; pass++) for (int g = 0; g < GAME_COUNT; g++) {
+    float off = g - carX, x = VW / 2 + off * 300; if (fabsf(x - VW / 2) > 800) continue;
+    float w8 = maxf(0, 1 - fabsf(off)); bool front = g == lastGame; if (front != (pass == 1)) continue;
+    if (front) cabinet(g, fx, ROOM_BASE, FRONT_K, Z_MID + .1f, true);
+    else cabinet(g, x, ROOM_BASE - 10, lerpf(.6f, .78f, w8), Z_MID + .07f, false);
+  }
+  { char tb[24]; snprintf(tb, sizeof tb, "%d TICKETS", STAT[STT_TICKETS]); top_bar("PHILLY ARCADE", NULL); pen_depth(Z_POP + .02f, 0); text_at(tb, VW - 100 - text_width(tb) * 3, 24, 3, cBG()); }
+  pen_depth(Z_POP + .02f, 0); smiley(VW - 50, 35, 48, rgb(C_YEL), rgb(C_INK), rgb(C_PINK));
+}
+/* in a game: the game inside a cabinet bezel, with a marquee, the coin counter and the high score */
+static bool coined = true; static float coinT = 0;
+static void bezel_begin(void) { if (!SET[S_CABINET]) return; pen_save(); pen_translate(50, 54); pen_scale(.9f, .9f); }
+static void bezel_end(void) {
+  if (!SET[S_CABINET]) return; pen_restore();
+  Col ink = cINK(), pk = cPINK(), bl = cBLUE(); char b[32];
+  pen_depth(Z_WIPE + .02f, 0);
+  fill_rect(-300, -300, VW + 600, 354, ink); fill_rect(-300, 54, 350, VH, ink); fill_rect(950, 54, 350, VH, ink); fill_rect(-300, 594, VW + 600, 300, ink);
+  pen_depth(Z_WIPE + .03f, 0); stroke_rrect(46, 50, 908, 548, 14, 5, mix(ink, cBG(), .3f));
+  Col mq = fmodf(T * 3, 8) < 7.6f ? pk : bl; fill_rrect(250, 6, 500, 42, 12, mq); text_c(GAMES[gameId]->title, VW / 2, 27, minf(3.4f, 460.f / text_width(GAMES[gameId]->title)), on(mq), NULL);
+  for (int i = 0; i < 10; i++) fill_circle(262 + i * 52.8f, 9, 2.5f, fmodf(T * 5 + i, 2) < 1 ? rgb(C_YEL) : rgb(0xFFFFFF));
+  snprintf(b, sizeof b, "CREDITS %02d", STAT[STT_COINS] % 100); text_at(b, 14, 20, 2.2f, rgb(C_YEL));
+  snprintf(b, sizeof b, "HI %d", HS[gameId][MODE][0].score > BESTM[gameId][MODE] ? HS[gameId][MODE][0].score : BESTM[gameId][MODE]); text_at(b, VW - 14 - text_width(b) * 2.2f, 20, 2.2f, rgb(C_YEL));
+}
+static void coin_draw(void) {
+  if (coined && coinT <= 0) return;
+  Col ink = cINK(); pen_depth(Z_WIPE + .06f, 0);
+  if (!coined) { fill_rrect(VW / 2 - 260, VH / 2 - 90, 520, 180, 30, ink);
+    if (fmodf(T * 2, 2) < 1.3f) text_c("INSERT COIN", VW / 2, VH / 2 - 30, 6, rgb(C_YEL), NULL);
+    text_c("PRESS A", VW / 2, VH / 2 + 40, 3, rgb(0xFFFFFF), NULL); }
+  else { char b[24]; snprintf(b, sizeof b, "CREDIT %02d", STAT[STT_COINS] % 100); fill_rrect(VW / 2 - 220, VH / 2 - 60, 440, 120, 30, ink);
+    text_c(b, VW / 2, VH / 2 - 14, 5, rgb(C_YEL), NULL); text_c("PLAYER 1 START", VW / 2, VH / 2 + 32, 2.6f, rgb(0xFFFFFF), NULL); }
+}
+/* the high score entry: three letters, arcade style */
+static char hsIni[4] = "AAA"; static int hsSlot = 0, hsRank = -1, hsScore = 0; static bool hsDone = false;
+static void hiscore_update(const Input *in) {
+  if (stateT < .4f) return;
+  if (hsDone) { if ((in->down & (K_A | K_B | K_START)) || in->touchDown) { go(ST_RESULTS); sfx(SFX_SELECT); } return; }
+  int d = 0; if (in->down & K_UP) d = 1; if (in->down & K_DOWN) d = -1;
+  for (int i = 0; i < 3; i++) { if (hit(in, 24 + i * 82, 50, 70, 40)) { hsSlot = i; d = 1; } if (hit(in, 24 + i * 82, 140, 70, 40)) { hsSlot = i; d = -1; } }
+  if (d) { char c = hsIni[hsSlot]; c = c == 'Z' && d > 0 ? 'A' : c == 'A' && d < 0 ? 'Z' : c + d; hsIni[hsSlot] = c; sfx(SFX_MOVE); }
+  if ((in->down & K_LEFT) && hsSlot > 0) { hsSlot--; sfx(SFX_MOVE); } if ((in->down & K_RIGHT) && hsSlot < 2) { hsSlot++; sfx(SFX_MOVE); }
+  if (in->down & K_B && hsSlot > 0) { hsSlot--; sfx(SFX_BACK); }
+  bool ok = (in->down & (K_A | K_START)) || footer_hit(in) == 2 || hit(in, 266, 92, 48, 44);
+  if (ok) { if (hsSlot < 2 && !(in->down & K_START)) { hsSlot++; sfx(SFX_SELECT); }
+    else { hs_insert(gameId, MODE, hsIni, hsScore); hsDone = true; sfx(SFX_CLEAR); } }
+}
+static void hiscore_top(void) {
+  Col ink = cINK(), bg = cBG(), pk = cPINK(); char b[40];
+  backdrop(T * 12, 0); top_bar(hsDone ? "HIGH SCORES" : "NEW HIGH SCORE!", MODES[gameId][MODE].name);
+  pen_depth(Z_MID, 0); fill_rrect(200, 90, 600, 460, 36, ink);
+  if (!hsDone) { snprintf(b, sizeof b, "%d", hsScore); text_c(b, VW / 2, 170, 9, rgb(C_YEL), NULL);
+    snprintf(b, sizeof b, "YOU'RE #%d ON THE BOARD", hsRank + 1); text_c(b, VW / 2, 260, 3, bg, NULL);
+    text_c("ENTER YOUR INITIALS", VW / 2, 310, 3, rd(pk, ink), NULL);
+    for (int i = 0; i < 3; i++) { char c[2] = {hsIni[i], 0}; float x = VW / 2 - 130 + i * 130; pen_depth(Z_MID + .03f, 0);
+      if (i == hsSlot) fill_rrect(x - 50, 350, 100, 130, 20, pk); text_c(c, x, 415, 10, i == hsSlot ? on(pk) : bg, NULL); } }
+  else { pen_depth(Z_MID + .03f, 0); hs_table(gameId, MODE, 280, 130, 440, 5, bg, hsRank); }
+}
+static void hiscore_bottom(void) {
+  Col ink = cINK(), pk = cPINK(); bot_head(hsDone ? "HALL OF FAME" : "INITIALS", NULL);
+  if (hsDone) { text_c("YOU'RE ON THE BOARD.", BOT_W / 2, 100, 2, ink, NULL); footer("CONTINUE", NULL); return; }
+  for (int i = 0; i < 3; i++) { float x = 24 + i * 82; char c[2] = {hsIni[i], 0}; bool s = i == hsSlot;
+    fill_rrect(x, 50, 70, 40, 10, ink); shape(&MESH_TRI, x + 35, 70, 18, -(float)M_PI / 2, cBG(), false, 0);
+    if (s) fill_rrect(x, 94, 70, 42, 10, pk); text_c(c, x + 35, 115, 4, s ? on(pk) : ink, NULL);
+    fill_rrect(x, 140, 70, 40, 10, ink); shape(&MESH_TRI, x + 35, 160, 18, (float)M_PI / 2, cBG(), false, 0); }
+  fill_rrect(266, 92, 48, 44, 10, pk); text_c("OK", 290, 114, 2.4f, on(pk), NULL);
+  footer(hsSlot < 2 ? "NEXT" : "DONE", NULL); text_at("UP/DOWN: LETTER", 120, 225, 1, cBG());
+}
+
 /* ---------------- the game shelf ---------------- */
 /* top screen: a row of game cards, the picked one forward in pink. bottom: about the game, PLAY, and four buttons */
 static const char *MENU_BTN[7] = {"CUSTOMIZE", "SKILLS", "PRIZES", "DAILY", "AWARDS", "STATS", "SETTINGS"};
@@ -136,26 +294,6 @@ static void menu_update(const Input *in, Frame *f) {
   else if (act == 5) { awardSel = 0; awardScroll = 0; go(ST_AWARDS); sfx(SFX_SELECT); }
   else if (act == 6) { statTab = lastGame + 1; go(ST_STATS); sfx(SFX_SELECT); }
   else { setPage = 0; setRow = 0; go(ST_SETTINGS); sfx(SFX_SELECT); }
-}
-static void menu_top(void) {
-  Col ink = cINK(), bg = cBG(), pink = cPINK();
-  backdrop(T * 12, 0);
-  carX += (lastGame - carX) * minf(1, .016f * 12);
-  for (int pass = 0; pass < 2; pass++) for (int g = 0; g < GAME_COUNT; g++) {
-    float off = g - carX, x = VW / 2 + off * 290; if (fabsf(x - VW / 2) > 760) continue;
-    float w8 = maxf(0, 1 - fabsf(off)); if ((w8 > .5f) != (pass == 1)) continue;
-    float w = lerpf(180, 300, w8), h = lerpf(220, 340, w8), y = 290 - (h - 220) * .1f;
-    pen_depth(lerpf(Z_BACK, Z_PLAYER, w8), 0); fill_rrect(x - w / 2, y - h / 2, w, h, lerpf(30, 44, w8), mix(ink, pink, w8));
-    Col cardC = mix(ink, pink, w8), fg = w8 > .5f ? on(cardC) : rd(bg, cardC);
-    pen_depth(lerpf(Z_BACK, Z_PLAYER, w8) + .03f, 0); game_icon(g, x, y - h * .1f, lerpf(90, 170, w8), fg);
-    text_c(SHORT[g], x, y + h * .36f, lerpf(3, 5, w8), fg, NULL);
-    if (game_locked(g)) { pen_depth(lerpf(Z_BACK, Z_PLAYER, w8) + .06f, 0); float ls = lerpf(40, 70, w8); fill_rrect(x - ls / 2, y - h * .1f - ls * .1f, ls, ls * .8f, ls * .15f, fg); stroke_rrect(x - ls * .32f, y - h * .1f - ls * .6f, ls * .64f, ls * .8f, ls * .3f, ls * .12f, fg); }
-  }
-  float n = fmodf(T * 1.5f, 1) < .5f ? 0 : 6; pen_depth(Z_MID, 0);
-  if (lastGame > 0) shape(&MESH_TRI, 50 - n, 290, 50, (float)M_PI, ink, false, 0);
-  if (lastGame < GAME_COUNT - 1) shape(&MESH_TRI, VW - 50 + n, 290, 50, 0, ink, false, 0);
-  for (int i = 0; i < GAME_COUNT; i++) fill_rrect(VW / 2 - GAME_COUNT * 14 + i * 28 + 4, 520, 20, 20, 6, i == lastGame ? pink : tint(.35f));
-  { char tb[24]; snprintf(tb, sizeof tb, "%d TICKETS", STAT[STT_TICKETS]); top_bar("PHILLY ARCADE", NULL); pen_depth(Z_POP + .02f, 0); text_at(tb, VW - 100 - text_width(tb) * 3, 24, 3, cBG()); } pen_depth(Z_POP + .02f, 0); smiley(VW - 50, 35, 48, rgb(C_YEL), rgb(C_INK), rgb(C_PINK));
 }
 static void menu_bottom(void) {
   Col ink = cINK(), bg = cBG(), pink = cPINK(); char b[40]; int g = lastGame;
@@ -226,7 +364,7 @@ static void daily_update(const Input *in) {
     else if (daily_done() || (STAT[STT_REROLL_DAY] == plat_day() && STAT[STT_REROLLS] > 0)) { sfx(SFX_BACK); if (toastN < 12) snprintf(toastQ[toastN++], 48, "ONE REROLL A DAY"); }
     else { STAT[STT_REROLL_DAY] = plat_day(); STAT[STT_REROLLS] = 1; settings_save(); sfx(SFX_GRAB); if (toastN < 12) snprintf(toastQ[toastN++], 48, "NEW CHALLENGE!"); }
     return; }
-  if ((in->down & K_A) || footer_hit(in) == 2 || hit(in, 14, 150, 292, 54)) { lastGame = gameId = c.game; modeSel = c.mode; lastMode[c.game] = c.mode; mode_set(c.game, c.mode); GAMES[c.game]->start(); sfx(SFX_SELECT); go_wipe(ST_GAME); }
+  if ((in->down & K_A) || footer_hit(in) == 2 || hit(in, 14, 150, 292, 54)) { lastGame = gameId = c.game; modeSel = c.mode; lastMode[c.game] = c.mode; mode_set(c.game, c.mode); GAMES[c.game]->start(); sfx(SFX_SELECT); coined = SET[S_CABINET] == 0; go_wipe(ST_GAME); }
 }
 static void daily_top(void) {
   Col ink = cINK(), bg = cBG(), pk = cPINK(); Daily c = daily_today(); char b[64]; bool done = daily_done();
@@ -400,7 +538,7 @@ static void modes_update(const Input *in) {
   if (footer_hit(in) == 2) play = true;
   if (modeSel != pm) { sfx(SFX_MOVE); mode_set(lastGame, modeSel); GAMES[lastGame]->start(); }
   if ((in->down & K_B) || footer_hit(in) == 1) { mode_set(lastGame, lastMode[lastGame]); go(ST_MENU); menuBtn = 0; sfx(SFX_BACK); return; }
-  if (play) { sfx(SFX_SELECT); go_wipe(ST_GAME); }
+  if (play) { sfx(SFX_SELECT); coined = SET[S_CABINET] == 0; go_wipe(ST_GAME); }
 }
 static void modes_top(void) { GAMES[lastGame]->draw_top(); top_bar(GAMES[lastGame]->title, NULL);
   Col ink = cINK(), bg = cBG(); pen_depth(Z_WIPE - .04f, 0); fill_rect(-200, VH - 110, VW + 400, 400, ink); text_c("PICK A MODE", VW / 2, VH - 55, 5, bg, NULL); }
@@ -475,10 +613,10 @@ static void results_bottom(void) {
 /* ---------------- settings ---------------- */
 /* two pages: the main list, and TILT (opened from the main list). A row is a setting, or an action. */
 enum { SA_TILT = -2, SA_CREDITS = -3, SA_ERASE = -4 };
-static const int PAGE_MAIN[] = {S_MUSIC, S_SOUND, SA_TILT, S_SWAP, S_SHAKE, S_REDUCE, SA_CREDITS, SA_ERASE};
+static const int PAGE_MAIN[] = {S_MUSIC, S_SOUND, SA_TILT, S_CABINET, S_SWAP, S_SHAKE, S_REDUCE, SA_CREDITS, SA_ERASE};
 static const int PAGE_TILT[] = {S_TILT, S_TILTSTR, S_TILTSM, S_TILTINVX, S_TILTINVY, S_CSTICK};
 static int mainRow = 0; static float eraseT = 0; static int creditSel = 0;
-static const int *page_rows(int *n) { if (setPage) { *n = 6; return PAGE_TILT; } *n = 8; return PAGE_MAIN; }
+static const int *page_rows(int *n) { if (setPage) { *n = 6; return PAGE_TILT; } *n = 9; return PAGE_MAIN; }
 static const char *row_label(int r) { return r == SA_TILT ? "TILT" : r == SA_CREDITS ? "CREDITS" : r == SA_ERASE ? "ERASE ALL DATA" : SETDEF[r].label; }
 static bool is_slider(int s) { return s >= 0 && (SETDEF[s].count == 11 || SETDEF[s].count == 10); }
 static void change(int s, int dir) {
@@ -495,7 +633,7 @@ static void settings_update(const Input *in) {
   int s = rows[setRow]; bool act = in->down & K_A;
   if (s >= 0 && (in->down & K_RIGHT)) change(s, 1);
   if (s >= 0 && (in->down & K_LEFT)) change(s, -1);
-  float rh = setPage ? 28 : 22;
+  float rh = setPage ? 28 : 19.5f;
   for (int r = 0; r < n; r++) if (hit(in, 8, 34 + r * rh, 304, rh - 1)) {
     if (is_slider(rows[r])) { setRow = r; SET[rows[r]] = (int)clampf((in->tx - 200) / 100.f * SETDEF[rows[r]].count, 0, SETDEF[rows[r]].count - 1); change(rows[r], 0); return; }
     if (setRow == r || rows[r] >= 0) act = true; setRow = r; s = rows[r]; }
@@ -526,7 +664,7 @@ static void settings_top(void) {
   text_c(help, VW / 2, 430, minf(3, 640.f / text_width(help)), bg, NULL);
 }
 static void settings_bottom(void) {
-  Col ink = cINK(), pk = cPINK(); int n; const int *rows = page_rows(&n); float rh = setPage ? 28 : 22;
+  Col ink = cINK(), pk = cPINK(); int n; const int *rows = page_rows(&n); float rh = setPage ? 28 : 19.5f;
   bot_head(setPage ? "TILT" : "SETTINGS", NULL);
   for (int r = 0; r < n; r++) { float y = 34 + r * rh; bool sel = r == setRow; int s = rows[r];
     if (sel) fill_rrect(6, y, 308, rh - 1, 8, pk); text_at(row_label(s), 16, y + rh / 2 - 7, 2, s == SA_ERASE && !sel ? rd(rgb(C_RED), cBG()) : sel ? on(pk) : ink);
@@ -906,7 +1044,8 @@ void app_frame(const Input *in0, float dt, Frame *f) {
   f->shx = f->shy = 0;
   if (swTo >= 0) { if (wipe_step(&SW, dt)) { if (swTo == ST_MENU) to_menu(); else { if (swTo == ST_GAME) begin_game(); go(swTo); } } if (!wipe_active(&SW)) swTo = -1; memset(&in, 0, sizeof in); }
   switch (state) {
-    case ST_MENU: menu_update(&in, f); break;
+    case ST_MENU: menu_update(&in, f); if (state == ST_MENU) attract_step(dt); else demoG = -1; break;
+    case ST_HISCORE: hiscore_update(&in); break;
     case ST_MODES: modes_update(&in); break;
     case ST_UNLOCKS: unlocks_update(&in); break;
     case ST_TITLE: title_update(&in); break;
@@ -922,11 +1061,14 @@ void app_frame(const Input *in0, float dt, Frame *f) {
     case ST_GAME: {
       const GameDef *g = GAMES[gameId];
       if (STORY_EXIT) { if (STORY_EXIT == 2) lastGame = G_PONG; STORY_EXIT = 0; go_wipe(ST_MENU); }
+      if (!coined) { if ((in.down & (K_A | K_START)) || in.touchDown) { coined = true; coinT = .9f; STAT[STT_COINS]++; sfx(SFX_GRAB); } memset(&in, 0, sizeof in); }
+      else if (coinT > 0) { coinT -= dt; memset(&in, 0, sizeof in); }
       if (g->over()) {
         overT += dt; memset(&in, 0, sizeof in);
         if (overT > 1.2f) { int sc = g->score(); newBest = sc > prevBest && sc > 0;
           run_rewards(sc); runDaily = false; daily_check(gameId, MODE, sc); settings_save();
-          go(ST_RESULTS); music(SET[S_MUSIC] > 0); }
+          hsRank = DEMO ? -1 : hs_rank(gameId, MODE, sc); hsScore = sc; hsDone = false; hsSlot = 0; snprintf(hsIni, 4, "%s", HS_INI);
+          go(hsRank >= 0 ? ST_HISCORE : ST_RESULTS); music(SET[S_MUSIC] > 0); }
       } else if ((in.down & K_START) || hit(&in, 280, 0, 40, 32)) { in.touchDown = false; pauseSel = 0; go(ST_PAUSE); sfx(SFX_CLICK); break; }
       if ((in.down & K_SELECT) && !(gameId == G_FLAPPY && MODE == 3)) { go_wipe(ST_GAME); sfx(SFX_SELECT); }
       /* L and R flip through the colors you've unlocked, in every game */
@@ -947,7 +1089,8 @@ void app_frame(const Input *in0, float dt, Frame *f) {
   f->depth = SET[S_3D] * .5f;
   pen_begin(&f->top, true);
   switch (state) {
-    case ST_MENU: menu_top(); break;
+    case ST_MENU: cabinet_room(); break;
+    case ST_HISCORE: hiscore_top(); break;
     case ST_MODES: modes_top(); break;
     case ST_SETTINGS: settings_top(); break;
     case ST_CREDITS: credits_top(); break;
@@ -959,11 +1102,11 @@ void app_frame(const Input *in0, float dt, Frame *f) {
     case ST_PRIZES: prizes_top(); break;
     case ST_DAILY: daily_top(); break;
     case ST_SKILLS: skills_top(); break;
-    case ST_GAME: GAMES[gameId]->draw_top();
+    case ST_GAME: bezel_begin(); GAMES[gameId]->draw_top(); bezel_end(); coin_draw();
       if (colorT > 0) { colorT -= .016f; const char *n = SETDEF[S_THEME].opts[SET[S_THEME]]; float w = text_width(n) * 4 + 50; Col ink = cINK(), bg = cBG();
         pen_depth(Z_WIPE + .05f, 0); fill_rrect(VW / 2 - w / 2, VH / 2 - 34, w, 68, 34, ink); text_c(n, VW / 2, VH / 2, 4, bg, NULL); }
       break;
-    case ST_PAUSE: GAMES[gameId]->draw_top(); if (fmodf(T, 1.2f) < .9f) pill("PAUSED", VH / 2, 8, cINK(), cBG()); break;
+    case ST_PAUSE: bezel_begin(); GAMES[gameId]->draw_top(); bezel_end(); if (fmodf(T, 1.2f) < .9f) pill("PAUSED", VH / 2, 8, cINK(), cBG()); break;
   }
   if (toastT > 0) { Col ink = cINK(), pk = cPINK(); pen_depth(Z_WIPE + .05f, 0); float y = toastT > 2.4f ? VH + 40 - (2.6f - toastT) * 500 : VH - 50;
     fill_rect(-200, y - 34, VW + 400, 68, ink); pen_depth(Z_WIPE + .1f, 0); text_c(toast, VW / 2, y, minf(5, (VW - 60) / (float)text_width(toast)), rd(pk, ink), NULL); }
@@ -983,6 +1126,7 @@ void app_frame(const Input *in0, float dt, Frame *f) {
     case ST_RESULTS: results_bottom(); break;
     case ST_PRIZES: prizes_bottom(); break;
     case ST_DAILY: daily_bottom(); break;
+    case ST_HISCORE: hiscore_bottom(); break;
     case ST_SKILLS: skills_bottom(); break;
     case ST_GAME: GAMES[gameId]->draw_bottom(); pause_button(); break;
     case ST_PAUSE: pause_bottom(); break;

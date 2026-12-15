@@ -3,7 +3,7 @@
 
 enum {
   /* system */
-  S_THEME, S_BG, S_SHAPE, S_TRAIL, S_WIPE, S_SOUND, S_MUSIC, S_3D, S_TILT, S_CSTICK, S_SHAKE, S_CALLOUTS, S_SWAP, S_REDUCE, S_TILTSTR, S_TILTSM, S_TILTINVX, S_TILTINVY,
+  S_THEME, S_BG, S_SHAPE, S_TRAIL, S_WIPE, S_SOUND, S_MUSIC, S_3D, S_TILT, S_CSTICK, S_SHAKE, S_CALLOUTS, S_SWAP, S_REDUCE, S_TILTSTR, S_TILTSM, S_TILTINVX, S_TILTINVY, S_CABINET,
   /* Flappy Philly */
   F_SPEED, F_POWERUPS, F_XCOLS, F_MOVERS, F_FLIP, F_CLOSE, F_RAMP,
   /* Philly Stack */
@@ -59,7 +59,7 @@ enum { STT_TIME, STT_FLAPS, STT_COLS, STT_POWER, STT_CLOSE, STT_FLIPS, STT_BEST_
        STT_SNAKE_STARS, STT_SNAKE_LEN, STT_PONG_POINTS, STT_PONG_RALLY, STT_PONG_HARD, STT_ROCKS, STT_AST_WAVE, STT_CLEAN_WAVE,
        STT_LINES, STT_QUADS, STT_BLOCK_LEVEL, STT_JUMPS, STT_NIGHT, STT_RUN_DIST, STT_SIMON_ROUND, STT_SIMON_TAPS,
        STT_STORY_CH, STT_STORY_DONE, STT_STORY_DEATHS, STT_STORY_FLAPS, STT_GENRES, STT_TICKETS, STT_DAILY_DAY, STT_DAILY_STREAK, STT_DAILY_BEST,
-       STT_XP, STT_PTREE, STT_REROLL_DAY, STT_REROLLS, STT_JACKPOTS, STAT_COUNT };
+       STT_XP, STT_PTREE, STT_REROLL_DAY, STT_REROLLS, STT_JACKPOTS, STT_COINS, STAT_COUNT };
 int mode_count(int game);
 extern int STAT[STAT_COUNT];
 void stat_add(int s, int n);
@@ -92,6 +92,16 @@ static inline int perk_cost(int tier) { return tier + 1; }
 float pu_mul(void);                      /* power-up durations (LONG POWER-UPS) */
 bool shield_start(void);                 /* start the run with a shield (SHIELD START) */
 bool my_perk(int k);                     /* the current game's own perk k (1 or 2) */
+
+/* ---- attract mode: while DEMO is set, games can't save, score, count stats or make sound ---- */
+extern bool DEMO;
+/* ---- arcade high score tables: top 5 per game and mode, with initials ---- */
+#define HS_N 5
+typedef struct { char ini[4]; int score; } HiScore;
+extern HiScore HS[GAME_COUNT][MODE_COUNT][HS_N];
+extern char HS_INI[4];                   /* the initials you used last */
+int hs_rank(int g, int m, int score);    /* where this score would go (0..4), or -1 */
+void hs_insert(int g, int m, const char *ini, int score);
 
 /* ---- achievements ---- */
 typedef struct { const char *name, *desc; int need; } Achievement;

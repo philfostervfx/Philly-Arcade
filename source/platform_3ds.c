@@ -96,7 +96,10 @@ int plat_day(void) { return (int)(time(NULL) / 86400); }
 void plat_clock(int *h, int *m) { time_t t = time(NULL); struct tm *lt = localtime(&t); *h = lt ? lt->tm_hour : 12; *m = lt ? lt->tm_min : 0; }
 char *plat_load(void) {
   FILE *f = fopen(SAVE_PATH, "r"); if (!f) return NULL;
-  char *buf = malloc(8192); size_t n = fread(buf, 1, 8191, f); fclose(f); buf[n] = 0; return buf;
+  /* read the whole file, however big it has grown (2.0 saves are bigger: skill trees, high score tables) */
+  fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET); if (sz < 0) sz = 0; if (sz > 1 << 20) sz = 1 << 20;
+  char *buf = malloc((size_t)sz + 1); if (!buf) { fclose(f); return NULL; }
+  size_t n = fread(buf, 1, (size_t)sz, f); fclose(f); buf[n] = 0; return buf;
 }
 
 /* ---------------- main ---------------- */

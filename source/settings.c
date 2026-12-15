@@ -17,6 +17,7 @@ const SetDef SETDEF[SET_COUNT] = {
   [S_TILTSM]  = {"tilt_sm", "SMOOTHING",    "HIGHER IS SLOWER AND FLOATIER", 10, {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, 4},
   [S_TILTINVX]= {"tilt_ix", "FLIP LEFT/RIGHT", "TURN THE VIEW THE OTHER WAY", ONOFF, 0},
   [S_TILTINVY]= {"tilt_iy", "FLIP UP/DOWN", "TIP THE VIEW THE OTHER WAY", ONOFF, 0},
+  [S_CABINET] = {"cabinet", "CABINET FRAME", "PLAY EVERY GAME INSIDE AN ARCADE CABINET", ONOFF, 1},
   [S_SHAKE]   = {"shake",   "SCREEN SHAKE", "THE SCREEN SHAKES WHEN YOU CRASH", ONOFF, 1},
   [S_CALLOUTS]= {"callouts","CALLOUTS",     "", ONOFF, 1},
   [S_SWAP]    = {"swap",    "SWAP A/B",     "B GOES FORWARD, A GOES BACK", ONOFF, 0},
@@ -74,7 +75,7 @@ static uint64_t UNLOCKED = 0; static uint32_t ACHDONE = 0;
 int STAT[STAT_COUNT];
 static int HIST[GAME_COUNT][20], HISTN[GAME_COUNT];
 static const char *STKEY[STAT_COUNT] = {"time", "flaps", "cols", "power", "close", "flips", "pu_run", "close_run", "drops", "perfect", "combo", "stack_lv", "opened", "stars", "boards", "noflag", "sweep_lv",
-  "sn_stars", "sn_len", "pg_pts", "pg_rally", "pg_hard", "rocks", "ast_wave", "clean_wave", "lines", "quads", "blk_lv", "jumps", "night", "run_dist", "simon", "simon_taps", "story2_step", "story2_ends", "story_deaths", "story2_vars", "genres", "tickets", "daily_day", "daily_streak", "daily_best", "xp", "ptree", "reroll_day", "rerolls", "jackpots"};
+  "sn_stars", "sn_len", "pg_pts", "pg_rally", "pg_hard", "rocks", "ast_wave", "clean_wave", "lines", "quads", "blk_lv", "jumps", "night", "run_dist", "simon", "simon_taps", "story2_step", "story2_ends", "story_deaths", "story2_vars", "genres", "tickets", "daily_day", "daily_streak", "daily_best", "xp", "ptree", "reroll_day", "rerolls", "jackpots", "coins"};
 static const char *GKEY[GAME_COUNT] = {"flappy", "stack", "sweeper", "snake", "pong", "asteroids", "blocks", "runner", "simon", "breaker", "maze", "crosser", "cycles", "pinball", "pop", "shooter", "rhythm", "quest", "dates", "adventure"};
 
 void settings_defaults(void) { for (int i = 0; i < SET_COUNT; i++) SET[i] = SETDEF[i].def; }
@@ -89,6 +90,7 @@ void settings_load(void) {
   for (char *line = strtok(t, "\n"); line; line = strtok(NULL, "\n")) {
     char *eq = strchr(line, '='); if (!eq) continue; *eq = 0; int v = atoi(eq + 1);
     for (int i = 0; i < SET_COUNT; i++) if (!strcmp(line, SETDEF[i].key) && v >= 0 && v < SETDEF[i].count) SET[i] = v;
+    if (!strcmp(line, "hs_ini")) snprintf(HS_INI, 4, "%.3s", eq + 1);
     if (!strcmp(line, "unlocks")) UNLOCKED = (uint64_t)strtoull(eq + 1, NULL, 10);
     if (!strcmp(line, "achievements")) ACHDONE = (uint32_t)strtoul(eq + 1, NULL, 10);
     for (int i = 0; i < STAT_COUNT; i++) { char k[32]; snprintf(k, sizeof k, "stat_%s", STKEY[i]); if (!strcmp(line, k)) STAT[i] = v; }
@@ -101,6 +103,9 @@ void settings_load(void) {
       for (int m = 0; m < MODE_COUNT; m++) { snprintf(k, sizeof k, "best_%s_%d", GKEY[g], m); if (!strcmp(line, k)) BESTM[g][m] = v; }
       snprintf(k, sizeof k, "played_%s", GKEY[g]); if (!strcmp(line, k)) PLAYED[g] = v;
       snprintf(k, sizeof k, "gxp_%s", GKEY[g]); if (!strcmp(line, k)) GXP[g] = v;
+      for (int m = 0; m < MODE_COUNT; m++) { snprintf(k, sizeof k, "hs_%s_%d", GKEY[g], m); if (strcmp(line, k)) continue;
+        int i = 0; for (char *p = eq + 1; *p && i < HS_N; i++) { char ini[4] = "---"; int sc = 0, used = 0;
+          if (sscanf(p, "%3[A-Z-]:%d%n", ini, &sc, &used) < 2) break; snprintf(HS[g][m][i].ini, 4, "%s", ini); HS[g][m][i].score = sc; p += used; if (*p == ',') p++; } }
       snprintf(k, sizeof k, "gperk_%s", GKEY[g]); if (!strcmp(line, k)) GPERK[g] = v & 7;
     }
   }
@@ -114,8 +119,14 @@ void settings_load(void) {
   if (!is_unlocked(UK_WIPE, SET[S_WIPE])) SET[S_WIPE] = 0;
 }
 void settings_save(void) {
-  static char buf[8192]; int n = 0;
+  if (DEMO) return;
+  static char buf[32768]; int n = 0;
   for (int i = 0; i < SET_COUNT; i++) n += snprintf(buf + n, sizeof buf - n, "%s=%d\n", SETDEF[i].key, SET[i]);
+  n += snprintf(buf + n, sizeof buf - n, "hs_ini=%s\n", HS_INI);
+  for (int g = 0; g < GAME_COUNT; g++) for (int m = 0; m < MODE_COUNT; m++) { if (!HS[g][m][0].score) continue;
+    n += snprintf(buf + n, sizeof buf - n, "hs_%s_%d=", GKEY[g], m);
+    for (int k = 0; k < HS_N && HS[g][m][k].score; k++) n += snprintf(buf + n, sizeof buf - n, "%s%s:%d", k ? "," : "", HS[g][m][k].ini, HS[g][m][k].score);
+    n += snprintf(buf + n, sizeof buf - n, "\n"); }
   for (int g = 0; g < GAME_COUNT; g++) n += snprintf(buf + n, sizeof buf - n, "gxp_%s=%d\ngperk_%s=%d\n", GKEY[g], GXP[g], GKEY[g], GPERK[g]);
   for (int g = 0; g < GAME_COUNT; g++) { n += snprintf(buf + n, sizeof buf - n, "played_%s=%d\n", GKEY[g], PLAYED[g]);
     for (int m = 0; m < MODE_COUNT; m++) n += snprintf(buf + n, sizeof buf - n, "best_%s_%d=%d\n", GKEY[g], m, BESTM[g][m]); }
@@ -126,6 +137,7 @@ void settings_save(void) {
   plat_save(buf);
 }
 void best_submit(int game, int score) {
+  if (DEMO) return;
   if (score > BEST[game]) BEST[game] = score;
   if (score > BESTM[game][MODE]) { BESTM[game][MODE] = score; settings_save(); }
 }
@@ -141,7 +153,7 @@ void mode_set(int g, int m) {
 }
 void erase_all(void) {
   memset(BESTM, 0, sizeof BESTM); memset(BEST, 0, sizeof BEST); memset(PLAYED, 0, sizeof PLAYED); memset(LIVE, 0, sizeof LIVE);
-  memset(STAT, 0, sizeof STAT); memset(GXP, 0, sizeof GXP); memset(GPERK, 0, sizeof GPERK); memset(HISTN, 0, sizeof HISTN); UNLOCKED = 0; ACHDONE = 0;
+  memset(STAT, 0, sizeof STAT); memset(GXP, 0, sizeof GXP); memset(HS, 0, sizeof HS); memset(GPERK, 0, sizeof GPERK); memset(HISTN, 0, sizeof HISTN); UNLOCKED = 0; ACHDONE = 0;
   settings_defaults(); settings_apply(); settings_save();
 }
 
@@ -203,9 +215,10 @@ int unlocks_left(int g) { int n = 0; for (int i = 0; i < UNLOCK_COUNT; i++) if (
 int unlock_next(int g) { int b = -1; for (int i = 0; i < UNLOCK_COUNT; i++) if (UNLOCKS[i].game == g && !(UNLOCKED >> i & 1ull) && (b < 0 || UNLOCKS[i].need < UNLOCKS[b].need)) b = i; return b; }
 
 /* ---------------- stats ---------------- */
-void stat_add(int s, int n) { STAT[s] += n; }
-void stat_max(int s, int v) { if (v > STAT[s]) STAT[s] = v; }
+void stat_add(int s, int n) { if (!DEMO) STAT[s] += n; }
+void stat_max(int s, int v) { if (!DEMO && v > STAT[s]) STAT[s] = v; }
 void hist_push(int g, int score) {
+  if (DEMO) return;
   if (HISTN[g] == 20) { memmove(HIST[g], HIST[g] + 1, sizeof(int) * 19); HISTN[g]--; }
   HIST[g][HISTN[g]++] = score;
 }
@@ -312,3 +325,18 @@ bool gperk_buy(int g, int k) { if (!gperk_can(g, k)) return false; GPERK[g] |= 1
 float pu_mul(void) { return gperk(CUR_GAME, 2) && GTREE[CUR_GAME][2].name[0] == 'L' ? 1.5f : 1; }
 bool shield_start(void) { return gperk(CUR_GAME, 1) && GTREE[CUR_GAME][1].name[0] == 'S' && GTREE[CUR_GAME][1].name[1] == 'H'; }
 bool my_perk(int k) { return gperk(CUR_GAME, k); }
+
+/* ---------------- attract mode and high score tables ---------------- */
+bool DEMO = false;
+HiScore HS[GAME_COUNT][MODE_COUNT][HS_N];
+char HS_INI[4] = "AAA";
+int hs_rank(int g, int m, int score) {
+  if (score <= 0) return -1;
+  for (int i = 0; i < HS_N; i++) if (score > HS[g][m][i].score) return i;
+  return -1;
+}
+void hs_insert(int g, int m, const char *ini, int score) {
+  int r = hs_rank(g, m, score); if (r < 0) return;
+  memmove(&HS[g][m][r + 1], &HS[g][m][r], sizeof(HiScore) * (HS_N - 1 - r));
+  snprintf(HS[g][m][r].ini, 4, "%.3s", ini); HS[g][m][r].score = score; snprintf(HS_INI, 4, "%.3s", ini); settings_save();
+}

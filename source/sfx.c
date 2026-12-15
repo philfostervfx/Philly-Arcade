@@ -106,7 +106,9 @@ void sfx_init(void) {
     if (p) { for (int i = 0; i < accN; i++) p[i] = (int16_t)(tanhf(acc[i] * 2.f) * 30000); plat_pcm_ready(p, accN); }
     free(acc); DRONE.pcm = p; DRONE.n = accN; }
 }
+extern bool DEMO;
 void sfx_n(int id, int n) {
+  if (DEMO) return;
   if (id < 0 || id >= SFX_COUNT || !nvar[id] || vol <= 0) return;
   if (n < 0) n = 0; if (n >= nvar[id]) n = nvar[id] - 1;
   Snd *s = &S[id][n]; if (s->pcm) plat_play(s->pcm, s->n, vol);
