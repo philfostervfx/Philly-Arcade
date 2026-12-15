@@ -59,7 +59,7 @@ static void spawn(void) {
   st.blk.step = SET[K_TRICKS] && !ease && lv >= STEP_AFTER && frand() < STEP_CHANCE; st.hasBlk = true;
 }
 static void reset(void) {
-  memset(&st, 0, sizeof st); st.mode = M_READY; st.rows[0].x = (TRACK - START_W) / 2; st.rows[0].w = START_W; st.rows[0].kind = BK_NONE; st.nrows = 1;
+  memset(&st, 0, sizeof st); st.mode = M_READY; st.rows[0].w = START_W + my_perk(1); st.rows[0].x = (TRACK - st.rows[0].w) / 2; st.rows[0].kind = BK_NONE; st.nrows = 1;
   sparks_clear(&SP); pops_clear(&PO); spawn();
 }
 static void start(void) { reset(); WIPE.t = -1; tip = ""; }
@@ -103,12 +103,12 @@ static void drop(void) {
   Row r = {lo, hi - lo, b.kind}; const Bonus *bon = b.kind >= 0 ? &BONUS[b.kind] : NULL; bool perfect = bx == top.x;
   int pts = 1 + (perfect ? 1 : 0);
   if (bon) { pts += bon->pts - (bon->slow || bon->grow ? 1 : 0); if (bon->slow) st.slow = (float)bon->slow;
-    if (bon->grow && r.w < START_W) { r.w++; if (r.x + r.w > TRACK) r.x--; sfx(SFX_GROW); } }
+    if (bon->grow && r.w < START_W + my_perk(1)) { r.w++; if (r.x + r.w > TRACK) r.x--; sfx(SFX_GROW); } }
   st.score += pts;
   if (perfect) {
     st.combo++; sfx_n(SFX_PERFECT, st.combo > 12 ? 12 : st.combo); stat_add(STT_PERFECT, 1); stat_max(STT_COMBO, st.combo);
     burst(&SP, TX() + (r.x + r.w / 2.f) * CELL, rowY(row) + st.cam + CELL / 2, 10, 120, 220, .4f, 16);
-    if (SET[K_GROW] && st.combo % GROW_EVERY == 0 && r.w < START_W) { r.w++; if (r.x + r.w > TRACK) r.x--; sfx(SFX_GROW); note("+1 PIXEL", 1.1f); }
+    if (SET[K_GROW] && st.combo % GROW_EVERY == 0 && r.w < START_W + my_perk(1)) { r.w++; if (r.x + r.w > TRACK) r.x--; sfx(SFX_GROW); note("+1 PIXEL", 1.1f); }
     else { if (st.combo > 1) snprintf(buf, sizeof buf, "PERFECT X%d", st.combo); else snprintf(buf, sizeof buf, "PERFECT!"); note(buf, 1.1f); }
   } else { st.combo = 0; sfx(SFX_DROP); if (bx != lo || bx + b.w != hi) sfx(SFX_SLICE); }
   if (bon) { note(bon->note, 1.3f); sfx(SFX_BONUS); burst(&SP, TX() + (r.x + r.w / 2.f) * CELL, rowY(row) + st.cam + CELL / 2, 14, 140, 240, .5f, 16); }
@@ -141,7 +141,7 @@ static void step(float dt) {
   if (st.mode == M_OVER) { st.dead += dt; return; }
   if (st.mode == M_REWIND) return;
   Blk *b = &st.blk;
-  float cps = minf(CPS_MAX, CPS * powf(CPS_UP, (float)level())) * (st.slow > 0 ? .5f : 1) * (b->kind >= 0 && BONUS[b->kind].fast > 0 ? BONUS[b->kind].fast : 1);
+  float cps = minf(CPS_MAX, CPS * (my_perk(2) ? .8f : 1) * powf(CPS_UP, (float)level())) * (st.slow > 0 ? .5f : 1) * (b->kind >= 0 && BONUS[b->kind].fast > 0 ? BONUS[b->kind].fast : 1);
   cps *= SET[K_SPEED] == 0 ? .75f : SET[K_SPEED] == 2 ? 1.3f : 1.f;
   float travel = maxf(1, (float)(TRACK - b->w));
   b->p = fmodf(b->p + dt * cps / travel, 2);

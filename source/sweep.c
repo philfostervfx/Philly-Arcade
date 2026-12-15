@@ -34,8 +34,9 @@ static void new_board(int level, int score) {
   st.cur = cur >= 0 && cur < n ? cur : (st.rows / 2) * st.cols + st.cols / 2; st.curShown = shown; st.hit = -1;
   sparks_clear(&SP); pops_clear(&PO); layout();
 }
+static bool forgiven;   /* SECOND CHANCE perk: one X per run is forgiven */
 static void reset(void) { new_board(1, 0); tip = ""; }
-static void start(void) { st.cur = -1; reset(); WIPE.t = -1; }
+static void start(void) { st.cur = -1; reset(); WIPE.t = -1; forgiven = false; }
 static int around(int i, int *out) {
   int r = i / st.cols, c = i % st.cols, n = 0;
   for (int dr = -1; dr <= 1; dr++) for (int dc = -1; dc <= 1; dc++) { int rr = r + dr, cc = c + dc;
@@ -55,12 +56,12 @@ static void plant(int first) {
 }
 static void note(const char *s, float t) { snprintf(st.note, sizeof st.note, "%s", s); st.noteT = t; }
 static void find_star(int j) {
-  st.score += STAR_PTS; sfx(SFX_STAR); stat_add(STT_STARS, 1);
+  st.score += STAR_PTS * (my_perk(2) ? 2 : 1); sfx(SFX_STAR); stat_add(STT_STARS, 1);
   float sx, sy; center(j, &sx, &sy); burst(&SP, sx, sy, 14, 140, 240, .5f, 16);
   int target = -1; float bd = 1e9f;
   for (int k = 0; k < st.rows * st.cols; k++) if (st.c[k].x && !(st.c[k].flag && st.c[k].autoF)) { float x, y; center(k, &x, &y); float d = hypotf(x - sx, y - sy); if (d < bd) { bd = d; target = k; } }
   if (target >= 0) { Cell *t = &st.c[target]; t->flag = true; t->autoF = true; t->pop = 1; float tx, ty; center(target, &tx, &ty); burst(&SP, tx, ty, 8, 80, 160, .4f, 16); }
-  char b[32]; snprintf(b, sizeof b, "STAR! +%d", STAR_PTS); Col blue = rgb(C_BLUE); pops_add(&PO, b, sx, sy - cell, cINK(), &blue, 5, 0);
+  char b[32]; snprintf(b, sizeof b, "STAR! +%d", STAR_PTS * (my_perk(2) ? 2 : 1)); Col blue = rgb(C_BLUE); pops_add(&PO, b, sx, sy - cell, cINK(), &blue, 5, 0);
   note(target >= 0 ? "STAR FOUND AN X!" : "STAR!", 1.2f);
 }
 static int open_(int i, bool chain) {
@@ -79,6 +80,8 @@ static int open_(int i, bool chain) {
 }
 static int flags(void) { int f = 0; for (int i = 0; i < st.rows * st.cols; i++) f += st.c[i].flag; return f; }
 static void lose(int i) {
+  if (my_perk(1) && !forgiven) { forgiven = true; st.c[i].open = false; st.c[i].flag = true; float x, y; center(i, &x, &y);
+    pops_add(&PO, "SECOND CHANCE", x, y - 40, cBG(), &(Col){0, .65f, .31f}, 4, 0); sfx(SFX_FLAG); st.shake = 6; return; }
   st.mode = M_OVER; st.dead = 0; st.shake = SHAKE_MAX; sfx(SFX_CRASH);
   crashMsg = pick_line(CRASH, 11, crashMsg); tip = lastTip = pick_line(TIPS, SET[W_FLAGS] ? 7 : 6, lastTip);
   st.hit = i; center(i, &st.cx, &st.cy); burst(&SP, st.cx, st.cy, CRASH_BURST, 180, 420, .7f, 18);

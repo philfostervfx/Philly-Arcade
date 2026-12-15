@@ -32,7 +32,7 @@ static float cx(int x) { return x * CELL + CELL / 2; }
 static float cy(int y) { return OY + y * CELL + CELL / 2; }
 
 static void start(void) {
-  memset(&st, 0, sizeof st); st.mode = M_READY; st.len = 4; st.dir = 0;
+  memset(&st, 0, sizeof st); st.shield = shield_start(); st.mode = M_READY; st.len = 4; st.dir = 0;
   for (int i = 0; i < st.len; i++) { st.body[i].x = 8 - i; st.body[i].y = ROWS / 2; }
   st.food = free_cell(); st.left = RUN_TIME;
   sparks_clear(&SP); pops_clear(&PO);
@@ -55,8 +55,8 @@ static float speed(void) {           /* steps per second */
 static void eat_pu(void) {
   Col ink = cINK(), bg = cBG(), c = pk_col(st.puKind); float x = cx(st.pu.x), y = cy(st.pu.y);
   switch (st.puKind) {
-    case PK_PINK: st.x2 = 8; pops_add(&PO, "2X POINTS", x, y - 50, ink, &c, 5, 0); break;
-    case PK_BLUE: st.slow = 6; pops_add(&PO, "SLOW-MO", x, y - 50, ink, &c, 5, 0); break;
+    case PK_PINK: st.x2 = 8 * pu_mul(); pops_add(&PO, "2X POINTS", x, y - 50, ink, &c, 5, 0); break;
+    case PK_BLUE: st.slow = 6 * pu_mul(); pops_add(&PO, "SLOW-MO", x, y - 50, ink, &c, 5, 0); break;
     case PK_GREEN: st.shield = true; pops_add(&PO, "SHIELD UP", x, y - 50, bg, &c, 5, 0); break;
     default: st.score += 5; pops_add(&PO, "+5", x, y - 50, rgb(C_YEL), &c, 6, 0); break;
   }

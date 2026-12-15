@@ -12,11 +12,12 @@ static const uint32_t BTN_KEY[4] = {K_X, K_A, K_Y, K_B};
 static Col tcol(int i) { return i == 0 ? cPINK() : i == 1 ? cBLUE() : i == 2 ? cINK() : rgb(C_GREEN); }
 static const Mesh *tmesh(int i) { return i == 0 ? &MESH_STAR : i == 1 ? &MESH_X : i == 2 ? &MESH_TRI : &MESH_BOLT; }
 static float on_time(void) {
-  float r = (float)st.n;
-  if (MODE == 2) return maxf(.12f, .45f * powf(.88f, r));
-  return maxf(.24f, .5f - r * .02f);
+  float r = (float)st.n, k = my_perk(2) ? 1.3f : 1;
+  if (MODE == 2) return maxf(.12f, .45f * powf(.88f, r)) * k;
+  return maxf(.24f, .5f - r * .02f) * k;
 }
-static void start(void) { memset(&st, 0, sizeof st); st.mode = M_READY; st.lit = -1; sparks_clear(&SP); pops_clear(&PO); }
+static bool saved;
+static void start(void) { saved = false; memset(&st, 0, sizeof st); st.mode = M_READY; st.lit = -1; sparks_clear(&SP); pops_clear(&PO); }
 static void light(int i, float t) { st.lit = i; st.litT = t; sfx_n(SFX_TONE, i); }
 static void next_round(void) {
   if (st.n < MAXSEQ) st.seq[st.n++] = (uint8_t)irand(4);
@@ -26,6 +27,9 @@ static int expect(void) { return MODE == 1 ? st.seq[st.n - 1 - st.pos] : st.seq[
 static void press(int i) {
   if (st.mode != M_INPUT) return;
   stat_add(STT_SIMON_TAPS, 1);
+  if (i != expect() && my_perk(1) && !saved) {   /* ONE MISTAKE perk: replay the pattern once */
+    saved = true; light(i, .3f); sfx(SFX_FLAG); pops_add(&PO, "ONE MORE LOOK", VW / 2, 80, cBG(), &(Col){0, .65f, .31f}, 5, 0);
+    st.mode = M_SHOW; st.pos = 0; st.timer = .8f; return; }
   if (i != expect()) {
     st.mode = M_OVER; st.dead = 0; st.lit = i; st.litT = .6f; st.shake = SHAKE_MAX; sfx(SFX_CRASH);
     static char m[40]; snprintf(m, sizeof m, "IT WAS THE %s.", expect() == 0 ? "STAR" : expect() == 1 ? "X" : expect() == 2 ? "TRIANGLE" : "BOLT"); st.msg = m;

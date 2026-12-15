@@ -74,7 +74,7 @@ static void reset(void) {
   sparks_clear(&SP); pops_clear(&PO); nfx = 0; stqN = 0;
 }
 static bool storyOn;
-static void start(void) { reset(); WIPE.t = -1; storyOn = MODE == 3; if (storyOn) story_start(); }
+static void start(void) { reset(); WIPE.t = -1; storyOn = MODE == 3; if (storyOn) story_start(); else st.shield = shield_start(); }
 
 static int pick(int not) {
   int tot = 0; for (int k = 0; k < PK_COUNT; k++) if (k != not) tot += PK_W[k];
@@ -185,10 +185,10 @@ static void step(float dt) {
     }
     if (grabbed >= 0) {
       p->got = true; p->kind = grabbed; sfx(SFX_GRAB); stat_add(STT_POWER, 1); stat_max(STT_BEST_PU_RUN, ++st.runPU);
-      if (grabbed == PK_BLUE) { st.score++; st.slow = SLOW_TIME; pop("SLOW-MO", ink, &blue, 5, 0); }
+      if (grabbed == PK_BLUE) { st.score++; st.slow = SLOW_TIME * pu_mul(); pop("SLOW-MO", ink, &blue, 5, 0); }
       else if (grabbed == PK_GREEN) { st.score++; st.shield = true; pop("SHIELD UP", ink, &green, 5, 0); }
       else if (grabbed == PK_RED) { st.score += 5; pop("+5", yel, &red, 6, 0); }
-      else { st.score++; st.mult = st.ff > 0 ? st.mult + 1 : 2; st.ff = FF_TIME; snprintf(buf, sizeof buf, ">> %dX POINTS", st.mult); pop(buf, ink, &pink, 5, 0); }
+      else { st.score++; st.mult = st.ff > 0 ? st.mult + 1 : 2; st.ff = FF_TIME * pu_mul(); snprintf(buf, sizeof buf, ">> %dX POINTS", st.mult); pop(buf, ink, &pink, 5, 0); }
     }
     if (p->mover && (p->tick += dt) >= MOVER_STEP) {
       p->tick -= MOVER_STEP;
@@ -435,7 +435,7 @@ static int score_(void) { return st.score; }
 static bool over_(void) { return !story() && st.mode == M_OVER; }
 #include "flappy_story.h"
 /* the genre games: Flappy's engine with the story engine driving it */
-static void gstart(int g) { reset(); WIPE.t = -1; genre_start(g); }
+static void gstart(int g) { reset(); WIPE.t = -1; genre_start(g); st.shield = st.shield || shield_start(); }
 static void st_shoot(void) { gstart(GN_SHOOTER); } static void st_rhythm(void) { gstart(GN_RHYTHM); } static void st_quest(void) { gstart(GN_QUEST); }
 static void st_dates(void) { gstart(GN_DATES); } static void st_text(void) { gstart(GN_TEXT); }
 static int g_score(void) { return SY.score; }

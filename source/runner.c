@@ -21,7 +21,7 @@ static Sparks SP; static Pops PO;
 static Theme NIGHT_TH;
 
 static void start(void) {
-  memset(&st, 0, sizeof st); st.mode = M_READY; st.y = GROUND; st.ground = true; st.speed = MODE == 1 ? 640 : 440; st.nextOb = 500; st.nextNight = NIGHT_EVERY;
+  memset(&st, 0, sizeof st); st.shield = shield_start(); st.mode = M_READY; st.y = GROUND; st.ground = true; st.speed = MODE == 1 ? 640 : 440; st.nextOb = 500; st.nextNight = NIGHT_EVERY;
   sparks_clear(&SP); pops_clear(&PO);
 }
 static void add(int kind, float x, float y, int n) { for (int i = 0; i < MAXO; i++) if (!st.o[i].alive) { Ob *o = &st.o[i]; o->x = x; o->y = y; o->kind = kind; o->n = n; o->alive = true; o->passed = false; return; } }
@@ -42,8 +42,8 @@ static void finish(void) {
 static void grab(Ob *o) {
   Col ink = cINK(), bg = cBG(), c = pk_col(o->n);
   switch (o->n) {
-    case PK_PINK: st.x2 = 8; pops_add(&PO, "2X POINTS", VW * .6f, 120, ink, &c, 5, 0); break;
-    case PK_BLUE: st.slow = 5; pops_add(&PO, "SLOW-MO", VW * .6f, 120, ink, &c, 5, 0); break;
+    case PK_PINK: st.x2 = 8 * pu_mul(); pops_add(&PO, "2X POINTS", VW * .6f, 120, ink, &c, 5, 0); break;
+    case PK_BLUE: st.slow = 5 * pu_mul(); pops_add(&PO, "SLOW-MO", VW * .6f, 120, ink, &c, 5, 0); break;
     case PK_GREEN: st.shield = true; pops_add(&PO, "SHIELD UP", VW * .6f, 120, bg, &c, 5, 0); break;
     default: st.bonus += 50; pops_add(&PO, "+50", VW * .6f, 120, rgb(C_YEL), &c, 6, 0); break;
   }

@@ -48,7 +48,7 @@ static void objects(const Lane *l, float *xs, int *n) {
   *n = 0; for (float x = s - l->period; x < VW + l->period && *n < 16; x += l->period) xs[(*n)++] = x;
 }
 static void start(void) {
-  memset(&st, 0, sizeof st); st.mode = M_READY; st.x = colx(NCOL / 2); st.cam = 0;
+  memset(&st, 0, sizeof st); st.shield = shield_start(); st.mode = M_READY; st.x = colx(NCOL / 2); st.cam = 0;
   fill_ahead(); sparks_clear(&SP); pops_clear(&PO);
 }
 static void die(const char *why) {
@@ -69,8 +69,8 @@ static void hop(int d) {   /* 0 right, 1 back, 2 left, 3 forward */
     if (st.best % 25 == 0) { char b[24]; snprintf(b, sizeof b, "%d HOPS!", st.best); pops_add(&PO, b, VW / 2, 80, rgb(C_YEL), &(Col){0, 0, 0}, 6, 0); sfx(SFX_MILE); } }
   if (l->pu && col_of(st.x) == l->pu - 1) {
     int k = (int)st.puKind[((lane % RING) + RING) % RING]; Col c = pk_col(k), ink = cINK(); float y = lane_y(lane) - 20;
-    switch (k) { case PK_PINK: st.x2 = 12; pops_add(&PO, "2X POINTS", st.x, y, ink, &c, 4, 0); break;
-      case PK_BLUE: st.slow = 8; pops_add(&PO, "SLOW TRAFFIC", st.x, y, ink, &c, 4, 0); break;
+    switch (k) { case PK_PINK: st.x2 = 12 * pu_mul(); pops_add(&PO, "2X POINTS", st.x, y, ink, &c, 4, 0); break;
+      case PK_BLUE: st.slow = 8 * pu_mul(); pops_add(&PO, "SLOW TRAFFIC", st.x, y, ink, &c, 4, 0); break;
       case PK_GREEN: st.shield = true; pops_add(&PO, "SHIELD UP", st.x, y, cBG(), &c, 4, 0); break;
       default: st.score += 5; pops_add(&PO, "+5", st.x, y, rgb(C_YEL), &c, 5, 0); break; }
     l->pu = 0; stat_add(STT_POWER, 1); sfx(SFX_GRAB);

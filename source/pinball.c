@@ -47,7 +47,7 @@ static void add(int n, float x, float y) {
 static void to_lane(Ball *b) { *b = (Ball){687, 570, 0, 0, true, true}; }
 static int live_balls(void) { int n = 0; for (int i = 0; i < MAXBALL; i++) n += st.b[i].on; return n; }
 static void start(void) {
-  memset(&st, 0, sizeof st); st.mode = M_READY; st.balls = MODE == 1 ? 1 : 3; st.fl[0] = st.fl[1] = st.flPrev[0] = st.flPrev[1] = FL_REST;
+  memset(&st, 0, sizeof st); st.mode = M_READY; st.balls = (MODE == 1 ? 1 : 3) + my_perk(2); st.fl[0] = st.fl[1] = st.flPrev[0] = st.flPrev[1] = FL_REST;
   to_lane(&st.b[0]); sparks_clear(&SP); pops_clear(&PO);
 }
 static void end_run(void) {
@@ -127,7 +127,7 @@ static void update(const Input *in, float dt) {
     for (int i = 0; i < MAXBALL; i++) if (st.b[i].on && st.b[i].inLane && st.b[i].vy == 0) { st.b[i].vy = -(950 + 750 * st.pull); }
     if (st.mode == M_READY) { st.mode = M_PLAY; PLAYED[G_PINBALL]++; }
     if (MODE == 2 && live_balls() < 2) for (int i = 0; i < MAXBALL; i++) if (!st.b[i].on) { to_lane(&st.b[i]); st.b[i].vy = -1300; break; }
-    st.saveT = SAVE_T; st.pull = 0; sfx(SFX_SHOOT); }
+    st.saveT = my_perk(1) ? 12.f : SAVE_T; st.pull = 0; sfx(SFX_SHOOT); }
   if (st.mode != M_PLAY) return;
 #ifdef PC_AUTOPILOT
   if (getenv("PCTRACE") && fmodf(st.t, .1f) < dt) fprintf(stderr, "t %.1f ball %.0f %.0f v %.0f %.0f lane %d score %d\n", st.t, st.b[0].x, st.b[0].y, st.b[0].vx, st.b[0].vy, st.b[0].inLane, st.score);

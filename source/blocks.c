@@ -101,11 +101,11 @@ static void update(const Input *in, float dt) {
   else if (in->down & K_RIGHT) { try_move(1, 0); st.das = 0; st.dasDir = 1; sfx(SFX_MOVE); }
   else if (dir && dir == st.dasDir) { st.das += dt; while (st.das > DAS) { try_move(dir, 0); st.das -= ARR; } }
   if (in->down & K_UP) { int d = ghost_y() - st.y; st.score += d * 2; st.y += d; st.shake = 3; burst(&SP, OX + (st.x + 2) * CS, OY + (st.y + 3) * CS, 6, 100, 200, .3f, 12); lock_piece(); return; }
-  float g = maxf(.04f, .8f - (st.level - 1) * .075f);
+  float g = maxf(.04f, .8f - (st.level - 1) * .075f) * (my_perk(1) ? 1.25f : 1);
   if (in->held & K_DOWN) g = minf(g, .04f);
   st.fall += dt;
   while (st.fall >= g) { st.fall -= g; if (try_move(0, 1)) { if (in->held & K_DOWN) st.score++; } else break; }
-  if (!fits(st.p, st.r, st.x, st.y + 1)) { st.lock += dt; if (st.lock >= LOCK) lock_piece(); } else st.lock = 0;
+  if (!fits(st.p, st.r, st.x, st.y + 1)) { st.lock += dt; if (st.lock >= (my_perk(2) ? .85f : LOCK)) lock_piece(); } else st.lock = 0;
   LIVE[G_BLOCKS] = st.score;
 }
 static void mini(int p, float x, float y, float s) {

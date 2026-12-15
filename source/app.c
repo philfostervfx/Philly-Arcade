@@ -19,7 +19,7 @@ static const char *DESC[GAME_COUNT][2] = {
 };
 static const char *SHORT[GAME_COUNT] = {"FLAPPY", "STACK", "SWEEPER", "SNAKE", "PONG", "ASTEROIDS", "BLOCKS", "RUNNER", "SIMON", "BREAKER", "MAZE", "CROSSER", "CYCLES", "PINBALL", "POP", "SHOOTER", "RHYTHM", "QUEST", "DATES", "ADVENTURE"};
 
-enum { ST_MENU, ST_GAME, ST_PAUSE, ST_SETTINGS, ST_CREDITS, ST_UNLOCKS, ST_TITLE, ST_AWARDS, ST_STATS, ST_MODES, ST_RESULTS, ST_PRIZES, ST_DAILY };
+enum { ST_MENU, ST_GAME, ST_PAUSE, ST_SETTINGS, ST_CREDITS, ST_UNLOCKS, ST_TITLE, ST_AWARDS, ST_STATS, ST_MODES, ST_RESULTS, ST_PRIZES, ST_DAILY, ST_SKILLS };
 static int state = ST_TITLE, lastGame = 0, gameId = 0, pauseSel = 0, menuBtn = 0, modeSel = 0, lastMode[GAME_COUNT];
 static float T = 0, carX = 0, stateT = 0, overT = 0, colorT = 0;
 static bool dirty = false;
@@ -85,17 +85,23 @@ static void backdrop_kind(int kind, float sx, float sy) {
 void backdrop(float sx, float sy) { backdrop_kind(SET[S_BG], sx, sy); }
 
 /* ---------------- starting and ending games ---------------- */
+static int runXP = 0, runPower0 = 0;
 static void begin_game(void) {
   settings_apply(); music_track(0); STORY_EXIT = 0; STORY_NOQUIT = false;
   gameId = lastGame; mode_set(gameId, modeSel); lastMode[gameId] = modeSel;
-  prevBest = BESTM[gameId][MODE]; runNewN = 0; newBest = false; overT = 0;
+  prevBest = BESTM[gameId][MODE]; runNewN = 0; newBest = false; overT = 0; runPower0 = STAT[STT_POWER]; CUR_GAME = gameId;
   GAMES[gameId]->start(); music(false); settings_save();
 }
 static void to_menu(void) { settings_apply(); music(false); music_track(0); STORY_NOQUIT = false; STORY_EXIT = 0; settings_save(); go(ST_MENU); menuBtn = 0; music(SET[S_MUSIC] > 0); }
 
 /* ---------------- the game shelf ---------------- */
 /* top screen: a row of game cards, the picked one forward in pink. bottom: about the game, PLAY, and four buttons */
-static const char *MENU_BTN[6] = {"CUSTOMIZE", "PRIZES", "DAILY", "AWARDS", "STATS", "SETTINGS"};
+static const char *MENU_BTN[7] = {"CUSTOMIZE", "SKILLS", "PRIZES", "DAILY", "AWARDS", "STATS", "SETTINGS"};
+/* the shelf's seven buttons: four on top, three below */
+static float mbx(int i) { return i < 4 ? 4 + i * 79 : 4 + (i - 4) * 105; }
+static float mbw(int i) { return i < 4 ? 75 : 101; }
+static float mby(int i) { return i < 4 ? 150 : 182; }
+static int skTab = 0, skSel = 0, skGame = 0; static float skConfirm = 0;
 static int prizeSel = 0, prizeScroll = 0; static float buyT = 0;
 static int unlockSel = 0, unlockTab = 0, awardSel = 0, awardScroll = 0, statTab = 0;
 static void open_modes(void) { modeSel = lastMode[lastGame]; mode_set(lastGame, modeSel); gameId = lastGame; GAMES[lastGame]->start(); go(ST_MODES); sfx(SFX_SELECT); }
@@ -104,9 +110,9 @@ static void menu_update(const Input *in, Frame *f) {
   if (in->down & (K_L | K_ZL)) lastGame = lastGame > 0 ? lastGame - 1 : lastGame;
   if (in->down & (K_R | K_ZR)) lastGame = lastGame < GAME_COUNT - 1 ? lastGame + 1 : lastGame;
   if (menuBtn == 0) { if (in->down & K_LEFT) lastGame = lastGame > 0 ? lastGame - 1 : lastGame; if (in->down & K_RIGHT) lastGame = lastGame < GAME_COUNT - 1 ? lastGame + 1 : lastGame; }
-  else { int c = (menuBtn - 1) % 3; if ((in->down & K_LEFT) && c > 0) menuBtn--; if ((in->down & K_RIGHT) && c < 2) menuBtn++; }
-  if (in->down & K_DOWN) menuBtn = menuBtn == 0 ? 1 : menuBtn <= 3 ? menuBtn + 3 : menuBtn;
-  if (in->down & K_UP) menuBtn = menuBtn >= 4 ? menuBtn - 3 : 0;
+  else { int i = menuBtn - 1, lo = i < 4 ? 0 : 4, hi = i < 4 ? 3 : 6; if ((in->down & K_LEFT) && i > lo) menuBtn--; if ((in->down & K_RIGHT) && i < hi) menuBtn++; }
+  if (in->down & K_DOWN) menuBtn = menuBtn == 0 ? 1 : menuBtn <= 4 ? 5 + (int)minf(2, menuBtn - 1) : menuBtn;
+  if (in->down & K_UP) menuBtn = menuBtn >= 5 ? menuBtn - 4 : 0;
   if (in->down & K_X) { int g; do g = irand(GAME_COUNT); while (g == lastGame); lastGame = g; }
   { static int sx = -1; if (in->touchDown) sx = in->tx; if (!in->touching) sx = -1;
     if (sx >= 0 && in->touching && abs(in->tx - sx) > 50) { int d = in->tx < sx ? 1 : -1; lastGame = (int)clampf(lastGame + d, 0, GAME_COUNT - 1); sx = in->tx; } }
@@ -117,17 +123,18 @@ static void menu_update(const Input *in, Frame *f) {
   if (in->down & (K_A | K_START)) act = menuBtn;
   if (in->down & K_Y) act = 1;
   if (hit(in, 14, 108, 292, 38)) act = 0;
-  for (int i = 0; i < 6; i++) if (hit(in, 6 + (i % 3) * 104, 150 + (i / 3) * 32, 100, 29)) act = 1 + i;
+  for (int i = 0; i < 7; i++) if (hit(in, mbx(i), mby(i), mbw(i), 29)) act = 1 + i;
   if (in->down & K_SELECT) f->quit = true;
   if (act < 0) return;
   menuBtn = act;
   if (act == 0 && game_locked(lastGame)) { sfx(SFX_BACK); if (toastN < 12) snprintf(toastQ[toastN++], 48, "FINISH IT IN FLAPPY STORY FIRST"); return; }
   if (act == 0) open_modes();
   else if (act == 1) { unlockSel = 0; go(ST_UNLOCKS); sfx(SFX_SELECT); }
-  else if (act == 2) { prizeSel = 0; prizeScroll = 0; go(ST_PRIZES); sfx(SFX_SELECT); }
-  else if (act == 3) { go(ST_DAILY); sfx(SFX_SELECT); }
-  else if (act == 4) { awardSel = 0; awardScroll = 0; go(ST_AWARDS); sfx(SFX_SELECT); }
-  else if (act == 5) { statTab = lastGame + 1; go(ST_STATS); sfx(SFX_SELECT); }
+  else if (act == 2) { skTab = 0; skSel = 0; skGame = lastGame; skConfirm = 0; go(ST_SKILLS); sfx(SFX_SELECT); }
+  else if (act == 3) { prizeSel = 0; prizeScroll = 0; go(ST_PRIZES); sfx(SFX_SELECT); }
+  else if (act == 4) { go(ST_DAILY); sfx(SFX_SELECT); }
+  else if (act == 5) { awardSel = 0; awardScroll = 0; go(ST_AWARDS); sfx(SFX_SELECT); }
+  else if (act == 6) { statTab = lastGame + 1; go(ST_STATS); sfx(SFX_SELECT); }
   else { setPage = 0; setRow = 0; go(ST_SETTINGS); sfx(SFX_SELECT); }
 }
 static void menu_top(void) {
@@ -162,14 +169,30 @@ static void menu_bottom(void) {
   snprintf(b, sizeof b, "PLAYED %d", PLAYED[g]); fill_rrect(164, 80, 142, 24, 12, ink); text_c(b, 235, 92, 1, bg, NULL);
   bool ps = menuBtn == 0; fill_rrect(14, 108, 292, 38, 14, ps ? pink : bg); if (!ps) stroke_rrect(15, 109, 290, 36, 14, 3, ink);
   { Col pc = ps ? on(pink) : ink; shape(&MESH_TRI, 112, 127, 22, 0, pc, false, 0); text_at("PLAY", 136, 118, 3, pc); }
-  for (int i = 0; i < 6; i++) { float x = 6 + (i % 3) * 104, y = 150 + (i / 3) * 32; bool s = menuBtn == 1 + i;
-    if (s) fill_rrect(x, y, 100, 29, 9, pink); else stroke_rrect(x + 1, y + 1, 98, 27, 9, 2, ink);
-    text_c(MENU_BTN[i], x + 50, y + 14.5f, minf(1.4f, 88.f / text_width(MENU_BTN[i])), s ? on(pink) : ink, NULL); }
+  for (int i = 0; i < 7; i++) { float x = mbx(i), y = mby(i), w = mbw(i); bool s = menuBtn == 1 + i;
+    if (s) fill_rrect(x, y, w, 29, 9, pink); else stroke_rrect(x + 1, y + 1, w - 2, 27, 9, 2, ink);
+    text_c(MENU_BTN[i], x + w / 2, y + 14.5f, minf(1.4f, (w - 10) / text_width(MENU_BTN[i])), s ? on(pink) : ink, NULL);
+    if (i == 1 && (player_points() > 0 || game_points(lastGame) > 0) && !s) fill_circle(x + w - 6, y + 5, 5, pink); }
   footer("SELECT", NULL); text_at("L/R: GAME   X: RANDOM   Y: CUSTOMIZE", 10, 225, 1, bg);
 }
 
 /* ---------------- tickets: every run pays out, the prize counter spends them ---------------- */
 static int runTickets = 0; static bool runDaily = false;
+static int tickets_for(int g, int score);
+/* what a run pays: tickets (with FAN, LUCKY, JACKPOT and COLLECTOR) and XP for you and the game */
+static void run_rewards(int sc) {
+  int g = gameId, base = tickets_for(g, sc); float t = base;
+  if (gperk(g, 0)) t *= 1.25f;
+  if (ptree(PT_LUCKY)) t *= 1.15f;
+  bool jack = ptree(PT_JACKPOT) && irand(10) == 0; if (jack) { t *= 3; STAT[STT_JACKPOTS]++; if (toastN < 12) snprintf(toastQ[toastN++], 48, "JACKPOT! TRIPLE TICKETS"); }
+  if (ptree(PT_COLLECT)) t += maxf(0, STAT[STT_POWER] - runPower0);
+  runTickets = (int)(t + .5f); STAT[STT_TICKETS] += runTickets;
+  runXP = (int)((10 + base * 3) * (ptree(PT_STUDY) ? 1.25f : 1));
+  int pl = player_level(), gl = game_level(g);
+  STAT[STT_XP] += runXP; GXP[g] += runXP;
+  if (player_level() > pl && toastN < 12) snprintf(toastQ[toastN++], 48, "YOU HIT LEVEL %d! NEW SKILL POINT", player_level());
+  if (game_level(g) > gl && toastN < 12) snprintf(toastQ[toastN++], 48, "%s LEVEL %d! NEW SKILL POINT", SHORT[g], game_level(g));
+}
 static int tickets_for(int g, int score) {
   static const int DIV[GAME_COUNT] = {4, 4, 15, 3, 2, 400, 800, 80, 1, 4, 12, 3, 3, 60, 8, 15, 15, 120, 200, 200};
   if (score <= 0) return 1; int t = 1 + score / DIV[g]; return t > 60 ? 60 : t;
@@ -177,7 +200,8 @@ static int tickets_for(int g, int score) {
 /* ---------------- daily challenge: one game, one mode, one target, the same for everyone on that day ---------------- */
 typedef struct { int game, mode, target; } Daily;
 static Daily daily_today(void) {
-  uint32_t h = (uint32_t)plat_day() * 2654435761u + 977; Daily c; c.game = (h >> 7) % FIRST_GENRE;
+  int roll = STAT[STT_REROLL_DAY] == plat_day() ? STAT[STT_REROLLS] : 0;   /* REROLL perk */
+  uint32_t h = (uint32_t)plat_day() * 2654435761u + 977 + roll * 7919u; Daily c; c.game = (h >> 7) % FIRST_GENRE;
   h = h * 1103515245u + 12345; int nm = c.game == G_FLAPPY ? 3 : mode_count(c.game); c.mode = (h >> 9) % nm;
   static const int T[FIRST_GENRE][3] = {{15, 15, 10}, {20, 25, 15}, {40, 80, 150}, {15, 15, 12}, {8, 8, 20}, {2000, 3000, 1500}, {1500, 2000, 3000}, {500, 400, 500}, {7, 6, 6},
     {50, 25, 60}, {200, 150, 200}, {40, 40, 40}, {30, 20, 30}, {1500, 800, 2500}, {60, 60, 60}};
@@ -185,16 +209,23 @@ static Daily daily_today(void) {
   return c;
 }
 static bool daily_done(void) { return STAT[STT_DAILY_DAY] == plat_day(); }
-static int daily_reward(int streak) { return 50 + 10 * (streak > 10 ? 10 : streak); }
+static int daily_reward(int streak) { return (50 + 10 * (streak > 10 ? 10 : streak)) * (ptree(PT_DOUBLE) ? 2 : 1); }
+/* the streak carries on from yesterday, or from the day before with STREAK SAVER */
+static bool streak_alive(int last, int today) { return last == today - 1 || (ptree(PT_SAVER) && last == today - 2); }
 static void daily_check(int g, int m, int score) {
   Daily c = daily_today(); if (daily_done() || g != c.game || m != c.mode || score < c.target) return;
-  int d = plat_day(); STAT[STT_DAILY_STREAK] = STAT[STT_DAILY_DAY] == d - 1 ? STAT[STT_DAILY_STREAK] + 1 : 1; STAT[STT_DAILY_DAY] = d;
+  int d = plat_day(); STAT[STT_DAILY_STREAK] = streak_alive(STAT[STT_DAILY_DAY], d) ? STAT[STT_DAILY_STREAK] + 1 : 1; STAT[STT_DAILY_DAY] = d;
   if (STAT[STT_DAILY_STREAK] > STAT[STT_DAILY_BEST]) STAT[STT_DAILY_BEST] = STAT[STT_DAILY_STREAK];
   STAT[STT_TICKETS] += daily_reward(STAT[STT_DAILY_STREAK]); runDaily = true; settings_save();
 }
 static void daily_update(const Input *in) {
   Daily c = daily_today();
   if ((in->down & (K_B | K_START)) || footer_hit(in) == 1) { go(ST_MENU); sfx(SFX_BACK); return; }
+  if (in->down & K_X) {
+    if (!ptree(PT_REROLL)) { sfx(SFX_BACK); if (toastN < 12) snprintf(toastQ[toastN++], 48, "LEARN REROLL IN THE SKILL TREE"); }
+    else if (daily_done() || (STAT[STT_REROLL_DAY] == plat_day() && STAT[STT_REROLLS] > 0)) { sfx(SFX_BACK); if (toastN < 12) snprintf(toastQ[toastN++], 48, "ONE REROLL A DAY"); }
+    else { STAT[STT_REROLL_DAY] = plat_day(); STAT[STT_REROLLS] = 1; settings_save(); sfx(SFX_GRAB); if (toastN < 12) snprintf(toastQ[toastN++], 48, "NEW CHALLENGE!"); }
+    return; }
   if ((in->down & K_A) || footer_hit(in) == 2 || hit(in, 14, 150, 292, 54)) { lastGame = gameId = c.game; modeSel = c.mode; lastMode[c.game] = c.mode; mode_set(c.game, c.mode); GAMES[c.game]->start(); sfx(SFX_SELECT); go_wipe(ST_GAME); }
 }
 static void daily_top(void) {
@@ -205,7 +236,7 @@ static void daily_top(void) {
   text_at(GAMES[c.game]->title, 370, 160, minf(5, 520.f / text_width(GAMES[c.game]->title)), bg);
   snprintf(b, sizeof b, "MODE: %s", MODES[c.game][c.mode].name); text_at(b, 370, 220, 3, rd(pk, ink));
   snprintf(b, sizeof b, "SCORE %d", c.target); text_at(b, 370, 270, 6, bg);
-  int streak = STAT[STT_DAILY_DAY] >= plat_day() - 1 ? STAT[STT_DAILY_STREAK] : 0;
+  int streak = (STAT[STT_DAILY_DAY] == plat_day() || streak_alive(STAT[STT_DAILY_DAY], plat_day())) ? STAT[STT_DAILY_STREAK] : 0;
   snprintf(b, sizeof b, done ? "DONE FOR TODAY. COME BACK TOMORROW." : "REWARD: %d TICKETS", daily_reward(streak + 1)); text_at(b, 370, 340, minf(3, 520.f / text_width(b)), bg);
   snprintf(b, sizeof b, "STREAK: %d DAY%s   BEST: %d", streak, streak == 1 ? "" : "S", STAT[STT_DAILY_BEST]); text_c(b, VW / 2, 430, 3, bg, NULL);
   for (int i = 0; i < 7; i++) { pen_depth(Z_MID + .06f, 0); shape(&MESH_STAR, VW / 2 - 180 + i * 60, 540, 44, 0, i < (streak > 7 ? 7 : streak) ? pk : tint(.3f), false, 0); }
@@ -218,6 +249,97 @@ static void daily_bottom(void) {
   snprintf(b, sizeof b, "YOU HAVE %d TICKETS", STAT[STT_TICKETS]); text_c(b, BOT_W / 2, 122, 1, ink, NULL);
   fill_rrect(14, 150, 292, 54, 18, done ? tint(.25f) : pk); text_c(done ? "DONE. PLAY ANYWAY" : "GO", BOT_W / 2, 177, done ? 2 : 4, done ? ink : on(pk), NULL);
   footer("GO", "BACK");
+}
+
+/* ---------------- skill trees ---------------- */
+static const char *BRANCH[3] = {"TICKETS", "DAILY", "XP"};
+static void sk_try(void) {
+  bool can = skTab ? gperk_can(skGame, skSel) : ptree_can(skSel), owned = skTab ? gperk(skGame, skSel) : ptree(skSel);
+  int tier = skTab ? skSel : skSel % 3, pts = skTab ? game_points(skGame) : player_points();
+  const char *why = owned ? "ALREADY LEARNED" : (tier > 0 && !(skTab ? gperk(skGame, skSel - 1) : ptree(skSel - 1))) ? "LEARN THE ONE BEFORE IT FIRST" : pts < perk_cost(tier) ? "NOT ENOUGH SKILL POINTS" : NULL;
+  if (!can) { sfx(SFX_BACK); if (why && toastN < 12) snprintf(toastQ[toastN++], 48, "%s", why); return; }
+  if (skConfirm <= 0) { skConfirm = 2.5f; sfx(SFX_CLICK); return; }
+  if (skTab ? gperk_buy(skGame, skSel) : ptree_buy(skSel)) { skConfirm = 0; sfx(SFX_CLEAR);
+    if (toastN < 12) snprintf(toastQ[toastN++], 48, "LEARNED: %s", skTab ? GTREE[skGame][skSel].name : PTREE[skSel].name); }
+}
+static float sk_nx(int i) { return skTab ? 6 + i * 104 : 6 + (i / 3) * 104; }
+static float sk_ny(int i) { return skTab ? 76 : 66 + (i % 3) * 40; }
+static float sk_nh(void) { return skTab ? 80 : 34; }
+static void skills_update(const Input *in, float dt) {
+  int p = skSel, pt = skTab, pg = skGame; if (skConfirm > 0) skConfirm -= dt;
+  if ((in->down & (K_B | K_START)) || footer_hit(in) == 1) { go(ST_MENU); sfx(SFX_BACK); return; }
+  if ((in->down & K_X) || hit(in, 6, 34, 150, 24) || hit(in, 164, 34, 150, 24)) { int want = in->touchDown ? in->tx >= 160 : !skTab; if (want != skTab) { skTab = want; skSel = 0; } }
+  if (skTab) {
+    if (in->down & K_LEFT) skSel = skSel > 0 ? skSel - 1 : 0; if (in->down & K_RIGHT) skSel = skSel < 2 ? skSel + 1 : 2;
+    if (in->down & (K_L | K_UP)) skGame = (skGame + GAME_COUNT - 1) % GAME_COUNT; if (in->down & (K_R | K_DOWN)) skGame = (skGame + 1) % GAME_COUNT;
+  } else {
+    int b = skSel / 3, t = skSel % 3;
+    if (in->down & K_LEFT) b = b > 0 ? b - 1 : 0; if (in->down & K_RIGHT) b = b < 2 ? b + 1 : 2;
+    if (in->down & K_UP) t = t > 0 ? t - 1 : 0; if (in->down & K_DOWN) t = t < 2 ? t + 1 : 2;
+    skSel = b * 3 + t;
+  }
+  int n = skTab ? 3 : PT_COUNT;
+  for (int i = 0; i < n; i++) if (hit(in, sk_nx(i), sk_ny(i), 100, sk_nh())) { if (skSel == i) sk_try(); skSel = i; }
+  if (p != skSel || pt != skTab || pg != skGame) { skConfirm = 0; sfx(SFX_MOVE); }
+  if ((in->down & K_A) || footer_hit(in) == 2) sk_try();
+}
+static void skills_top(void) {
+  Col ink = cINK(), bg = cBG(), pk = cPINK(); char b[64];
+  backdrop(T * 12, 0);
+  int lv = skTab ? game_level(skGame) : player_level(), xp = skTab ? GXP[skGame] : STAT[STT_XP], base = skTab ? GXP_BASE : PXP_BASE;
+  int pts = skTab ? game_points(skGame) : player_points();
+  snprintf(b, sizeof b, "%d POINT%s", pts, pts == 1 ? "" : "S"); top_bar(skTab ? GAMES[skGame]->title : "YOUR SKILL TREE", b);
+  /* the tree: nodes joined by lines, learned ones solid */
+  int n = skTab ? 3 : PT_COUNT;
+  for (int pass = 0; pass < 2; pass++) for (int i = 0; i < n; i++) {   /* lines first, then the nodes over them */
+    float x = skTab ? 140 + i * 150 : 110 + (i / 3) * 160, y = skTab ? 300 : 175 + (i % 3) * 130;
+    bool own = skTab ? gperk(skGame, i) : ptree(i), can = skTab ? gperk_can(skGame, i) : ptree_can(i), sel = i == skSel;
+    if (pass == 0) { if ((skTab ? i > 0 : i % 3 > 0)) { float px = skTab ? x - 150 : x, py = skTab ? y : y - 130; pen_depth(Z_BACK, 0);
+      if (skTab) fill_rect(px, py - 5, 150, 10, own ? pk : tint(.3f)); else fill_rect(px - 5, py, 10, 130, own ? pk : tint(.3f)); } continue; }
+    pen_depth(sel ? Z_PLAYER : Z_MID, 0); float r = sel ? 52 : 44;
+    if (own) fill_circle(x, y, r, pk); else { fill_circle(x, y, r, can ? ink : tint(.25f)); fill_circle(x, y, r - 6, bg); }
+    if (sel) { pen_depth(Z_PLAYER + .02f, 0); stroke_rrect(x - r - 10, y - r - 10, (r + 10) * 2, (r + 10) * 2, r + 10, 5, ink); }
+    snprintf(b, sizeof b, "%d", perk_cost(skTab ? i : i % 3)); pen_depth(Z_PLAYER + .03f, 0); text_c(own ? "OK" : b, x, y, 4, own ? on(pk) : can ? ink : tint(.5f), NULL);
+    if (!skTab && i % 3 == 0) { pen_depth(Z_MID, 0); text_c(BRANCH[i / 3], x, 104, 3, ink, NULL); }
+  }
+  /* what the selected one does */
+  const Perk *pp = skTab ? &GTREE[skGame][skSel] : &PTREE[skSel]; float dx = skTab ? 500 : 560, dw = skTab ? 460 : 400, dy = skTab ? 420 : 150;
+  if (skTab) dx = 40, dw = 920;
+  pen_depth(Z_MID, 0); fill_rrect(dx, dy, dw, skTab ? 120 : 250, 30, ink);
+  pen_depth(Z_MID + .03f, 0); text_at(pp->name, dx + 24, dy + 20, minf(5, (dw - 48) / text_width(pp->name)), bg);
+  { /* the description, on two lines if it doesn't fit */
+    float u = skTab ? 3 : 2.6f, mw = dw - 48; const char *d = pp->desc;
+    if (text_width(d) * u <= mw) text_at(d, dx + 24, dy + 66, u, rd(pk, ink));
+    else { char l1[64], l2[64]; int n = (int)strlen(d), cut = -1; for (int k = 0; k < n; k++) if (d[k] == ' ' && (cut < 0 || abs(k - n / 2) < abs(cut - n / 2))) cut = k;
+      snprintf(l1, sizeof l1, "%.*s", cut, d); snprintf(l2, sizeof l2, "%s", d + cut + 1); float uu = minf(u, mw / maxf(text_width(l1), text_width(l2)));
+      text_at(l1, dx + 24, dy + 66, uu, rd(pk, ink)); text_at(l2, dx + 24, dy + 66 + uu * 10, uu, rd(pk, ink)); } }
+  bool own = skTab ? gperk(skGame, skSel) : ptree(skSel);
+  if (!skTab) { snprintf(b, sizeof b, own ? "LEARNED" : "COSTS %d POINT%s", perk_cost(skSel % 3), skSel % 3 ? "S" : ""); text_at(b, dx + 24, dy + 190, 3, bg); }
+  /* level and XP */
+  int have = xp - level_need(lv, base), need = level_need(lv + 1, base) - level_need(lv, base);
+  float ly = skTab ? 130 : 440, lx = skTab ? 40 : 560, lw = skTab ? 920 : 400;
+  pen_depth(Z_MID, 0); snprintf(b, sizeof b, "LEVEL %d", lv); text_at(b, lx, ly, 4, ink);
+  snprintf(b, sizeof b, "%d / %d XP", have, need); text_at(b, lx + lw - text_width(b) * 2.4f, ly + 6, 2.4f, ink);
+  fill_rrect(lx, ly + 42, lw, 22, 11, tint(.25f)); fill_rrect(lx, ly + 42, maxf(22, lw * minf(1, (float)have / need)), 22, 11, pk);
+  if (skConfirm > 0) pill("PRESS A AGAIN TO LEARN", 560, 4, pk, ink);
+}
+static void skills_bottom(void) {
+  Col ink = cINK(), bg = cBG(), pk = cPINK(); char b[40];
+  int pts = skTab ? game_points(skGame) : player_points(); snprintf(b, sizeof b, "%d PTS", pts); bot_head("SKILLS", b);
+  snprintf(b, sizeof b, "YOU  LV %d", player_level());
+  if (!skTab) fill_rrect(6, 34, 150, 24, 12, pk); else stroke_rrect(7, 35, 148, 22, 12, 2, ink); text_c(b, 81, 46, 1.2f, skTab ? ink : on(pk), NULL);
+  snprintf(b, sizeof b, "%s  LV %d", SHORT[skGame], game_level(skGame));
+  if (skTab) fill_rrect(164, 34, 150, 24, 12, pk); else stroke_rrect(165, 35, 148, 22, 12, 2, ink); text_c(b, 239, 46, minf(1.2f, 140.f / text_width(b)), skTab ? on(pk) : ink, NULL);
+  int n = skTab ? 3 : PT_COUNT;
+  for (int i = 0; i < n; i++) { float x = sk_nx(i), y = sk_ny(i), h = sk_nh(); bool own = skTab ? gperk(skGame, i) : ptree(i), can = skTab ? gperk_can(skGame, i) : ptree_can(i), sel = i == skSel;
+    const char *nm = skTab ? GTREE[skGame][i].name : PTREE[i].name;
+    if (sel) fill_rrect(x, y, 100, h, 9, pk); else if (own) fill_rrect(x, y, 100, h, 9, ink); else stroke_rrect(x + 1, y + 1, 98, h - 2, 9, 2, can ? ink : tint(.35f));
+    Col tc = sel ? on(pk) : own ? bg : can ? ink : tint(.5f);
+    text_c(nm, x + 50, y + h / 2 - (skTab ? 8 : 4), minf(1.3f, 90.f / text_width(nm)), tc, NULL);
+    snprintf(b, sizeof b, own ? "LEARNED" : "%d PT%s", perk_cost(skTab ? i : i % 3), (skTab ? i : i % 3) ? "S" : "");
+    text_c(b, x + 50, y + h / 2 + (skTab ? 10 : 7), 1, tc, NULL); }
+  if (skTab) text_c("L/R OR UP/DOWN: OTHER GAMES", BOT_W / 2, 176, 1, ink, NULL);
+  footer("LEARN", "BACK"); text_at("X: SWITCH TREE", 120, 225, 1, bg);
 }
 
 /* ---------------- the prize counter ---------------- */
@@ -341,7 +463,7 @@ static void results_bottom(void) {
     text_at(runNew[0], 56, 66, minf(2, 210.f / text_width(runNew[0])), bg); text_at("NEW", 268, 66, 2, rd(pk, ink));
     if (runNewN > 1) { snprintf(b, sizeof b, "+ %d MORE", runNewN - 1); text_at(b, 16, 104, 1, ink); } }
   else { text_c("NO NEW UNLOCKS THIS TIME", BOT_W / 2, 64, 1, tint(.6f), NULL); }
-  { float ty = runNewN ? 104 : 82; snprintf(b, sizeof b, "+%d TICKET%s%s", runTickets, runTickets == 1 ? "" : "S", runDaily ? "  +  DAILY DONE!" : ""); float w = text_width(b) * 1.5f + 24;
+  { float ty = runNewN ? 104 : 82; snprintf(b, sizeof b, "+%d TICKET%s  +%d XP%s", runTickets, runTickets == 1 ? "" : "S", runXP, runDaily ? "  DAILY DONE!" : ""); float w = text_width(b) * 1.5f + 24;
     fill_rrect(BOT_W / 2 - w / 2, ty - 11, w, 22, 11, cPINK()); text_c(b, BOT_W / 2, ty, 1.5f, on(cPINK()), NULL); }
   int u = unlock_next(gameId);
   if (u >= 0) { int need = UNLOCKS[u].need, have = best_any(gameId); snprintf(b, sizeof b, "NEXT: %s  (SCORE %d)", unlock_name(u), need);
@@ -796,13 +918,14 @@ void app_frame(const Input *in0, float dt, Frame *f) {
     case ST_RESULTS: results_update(&in); break;
     case ST_PRIZES: prizes_update(&in); break;
     case ST_DAILY: daily_update(&in); break;
+    case ST_SKILLS: skills_update(&in, dt); break;
     case ST_GAME: {
       const GameDef *g = GAMES[gameId];
       if (STORY_EXIT) { if (STORY_EXIT == 2) lastGame = G_PONG; STORY_EXIT = 0; go_wipe(ST_MENU); }
       if (g->over()) {
         overT += dt; memset(&in, 0, sizeof in);
         if (overT > 1.2f) { int sc = g->score(); newBest = sc > prevBest && sc > 0;
-          runTickets = tickets_for(gameId, sc); STAT[STT_TICKETS] += runTickets; runDaily = false; daily_check(gameId, MODE, sc); settings_save();
+          run_rewards(sc); runDaily = false; daily_check(gameId, MODE, sc); settings_save();
           go(ST_RESULTS); music(SET[S_MUSIC] > 0); }
       } else if ((in.down & K_START) || hit(&in, 280, 0, 40, 32)) { in.touchDown = false; pauseSel = 0; go(ST_PAUSE); sfx(SFX_CLICK); break; }
       if ((in.down & K_SELECT) && !(gameId == G_FLAPPY && MODE == 3)) { go_wipe(ST_GAME); sfx(SFX_SELECT); }
@@ -835,6 +958,7 @@ void app_frame(const Input *in0, float dt, Frame *f) {
     case ST_RESULTS: results_top(); break;
     case ST_PRIZES: prizes_top(); break;
     case ST_DAILY: daily_top(); break;
+    case ST_SKILLS: skills_top(); break;
     case ST_GAME: GAMES[gameId]->draw_top();
       if (colorT > 0) { colorT -= .016f; const char *n = SETDEF[S_THEME].opts[SET[S_THEME]]; float w = text_width(n) * 4 + 50; Col ink = cINK(), bg = cBG();
         pen_depth(Z_WIPE + .05f, 0); fill_rrect(VW / 2 - w / 2, VH / 2 - 34, w, 68, 34, ink); text_c(n, VW / 2, VH / 2, 4, bg, NULL); }
@@ -859,6 +983,7 @@ void app_frame(const Input *in0, float dt, Frame *f) {
     case ST_RESULTS: results_bottom(); break;
     case ST_PRIZES: prizes_bottom(); break;
     case ST_DAILY: daily_bottom(); break;
+    case ST_SKILLS: skills_bottom(); break;
     case ST_GAME: GAMES[gameId]->draw_bottom(); pause_button(); break;
     case ST_PAUSE: pause_bottom(); break;
   }

@@ -30,7 +30,7 @@ static void serve(int toward) {
   st.aim = toward;
 }
 static void start(void) {
-  memset(&st, 0, sizeof st); st.mode = M_READY; st.py = st.cy = VH / 2; st.bx = VW / 2; st.by = VH / 2;
+  memset(&st, 0, sizeof st); st.shield = shield_start(); st.mode = M_READY; st.py = st.cy = VH / 2; st.bx = VW / 2; st.by = VH / 2;
   st.level = MODE == 1 ? 1 : 0; st.puNext = 6; sparks_clear(&SP); pops_clear(&PO);
 }
 static void end_run(bool won, const char *msg) {
@@ -58,8 +58,8 @@ static void grab_pu(void) {
   Col ink = cINK(), bg = cBG(), c = pk_col(st.puKind);
   if (st.lastHit == 0) {
     switch (st.puKind) {
-      case PK_PINK: st.x2 = 10; pops_add(&PO, "2X POINTS", st.pux, st.puy - 60, ink, &c, 5, 0); break;
-      case PK_BLUE: st.slow = 6; pops_add(&PO, "SLOW-MO", st.pux, st.puy - 60, ink, &c, 5, 0); break;
+      case PK_PINK: st.x2 = 10 * pu_mul(); pops_add(&PO, "2X POINTS", st.pux, st.puy - 60, ink, &c, 5, 0); break;
+      case PK_BLUE: st.slow = 6 * pu_mul(); pops_add(&PO, "SLOW-MO", st.pux, st.puy - 60, ink, &c, 5, 0); break;
       case PK_GREEN: st.shield = true; pops_add(&PO, "SHIELD UP", st.pux, st.puy - 60, bg, &c, 5, 0); break;
       default: st.score += 5; pops_add(&PO, "+5", st.pux, st.puy - 60, rgb(C_YEL), &c, 6, 0); break;
     }

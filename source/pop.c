@@ -24,6 +24,8 @@ static struct {
 } st;
 static Sparks SP; static Pops PO;
 
+static int breather(void) { return my_perk(1) ? 2 : 0; }   /* BREATHER perk */
+static int every(void) { return 5 + breather(); }
 static Col bcol(int c) { static const uint32_t C[NC] = {C_PINK, C_BLUE, C_YEL, 0xFFFFFF}; return rgb(C[c]); }
 static const Mesh *bmesh(int c) { return c == 0 ? &MESH_STAR : c == 1 ? &MESH_X : c == 2 ? &MESH_TRI : &MESH_BOLT; }
 static bool odd(int r) { return ((r + st.shift) & 1) != 0; }
@@ -62,7 +64,7 @@ static void resolve(int r, int c) {
   while (h < t) { int a = qr[h], b = qc[h++], n = nbrs(a, b, nr, nc);
     for (int k = 0; k < n; k++) if (!seen[nr[k]][nc[k]] && st.g[nr[k]][nc[k]] == col) { seen[nr[k]][nc[k]] = 1; qr[t] = nr[k]; qc[t++] = nc[k]; } }
   if (t < 3) { st.misses++; sfx(SFX_BLIP);
-    if ((MODE == 0 && st.misses >= 6) || (MODE == 1 && st.shots % 5 == 0)) { st.misses = 0; push_row(); }
+    if ((MODE == 0 && st.misses >= 6 + breather()) || (MODE == 1 && st.shots % every() == 0)) { st.misses = 0; push_row(); }
     return; }
   for (int i = 0; i < t; i++) { st.g[qr[i]][qc[i]] = 0; burst(&SP, cx(qr[i], qc[i]), cy(qr[i]), 4, 100, 220, .35f, 12); }
   add(t); st.popped += t; sfx_n(SFX_EAT, t % 9);
@@ -76,9 +78,9 @@ static void resolve(int r, int c) {
     if (st.nfall < 64) { st.fall[st.nfall][0] = cx(rr, cc); st.fall[st.nfall][1] = cy(rr); st.fall[st.nfall][2] = 0; st.fall[st.nfall][3] = st.g[rr][cc] - 1; st.nfall++; }
     st.g[rr][cc] = 0; dropped++; }
   if (dropped) { add(dropped * 2); char b[24]; snprintf(b, sizeof b, "+%d DROP!", dropped * 2); pops_add(&PO, b, VW / 2, 300, rgb(C_YEL), &(Col){0, 0, 0}, 5, 0); sfx(SFX_MILE); }
-  if (t + dropped >= 8) { st.x2 = 10; pops_add(&PO, "BIG POP: 2X POINTS", VW / 2, 240, cINK(), &(Col){1, 0, .6f}, 5, .2f); }
+  if (t + dropped >= (my_perk(2) ? 6 : 8)) { st.x2 = my_perk(2) ? 15 : 10; pops_add(&PO, "BIG POP: 2X POINTS", VW / 2, 240, cINK(), &(Col){1, 0, .6f}, 5, .2f); }
   int m; if (!colors_left(&m)) { add(50); pops_add(&PO, "BOARD CLEAR! +50", VW / 2, 200, rgb(C_YEL), &(Col){0, 0, 0}, 6, 0); sfx(SFX_CLEAR); for (int r2 = 0; r2 < 4; r2++) fill_row(r2); }
-  if (MODE == 1 && st.shots % 5 == 0) push_row();
+  if (MODE == 1 && st.shots % every() == 0) push_row();
 }
 static void land(void) {
   /* the nearest empty cell to where the bubble stopped */
@@ -118,7 +120,7 @@ static void update(const Input *in, float dt) {
   if (in->down & (K_X | K_Y)) { int t = st.cur; st.cur = st.next; st.next = t; sfx(SFX_CLICK); }
   if (st.mode == M_READY) { if (fire) { st.mode = M_PLAY; PLAYED[G_POP]++; } else return; }
   if (st.x2 > 0) st.x2 -= dt;
-  if (MODE == 2 && (st.rowT += dt) > 9) { st.rowT = 0; push_row(); if (st.mode != M_PLAY) return; }
+  if (MODE == 2 && (st.rowT += dt) > 9 + breather() * 1.5f) { st.rowT = 0; push_row(); if (st.mode != M_PLAY) return; }
   if (!st.flying && fire) { st.flying = true; st.fx = SX; st.fy = SY; st.vx = cosf(st.aim) * SHOT_V; st.vy = sinf(st.aim) * SHOT_V; st.shots++; sfx(SFX_SHOOT); }
   if (st.flying) {
     int n = (int)ceilf(SHOT_V * dt / 8);
@@ -160,9 +162,9 @@ static void draw_bottom(void) {
   char b[40], h[48] = ""; const char *status = b;
   if (st.mode == M_READY) status = "READY";
   else if (st.mode == M_OVER) status = st.msg;
-  else if (MODE == 2) snprintf(b, sizeof b, "NEW ROW IN %d", (int)ceilf(9 - st.rowT));
-  else if (MODE == 0) snprintf(b, sizeof b, "NEW ROW IN %d SHOTS", 6 - st.misses);
-  else snprintf(b, sizeof b, "NEW ROW IN %d SHOTS", 5 - st.shots % 5);
+  else if (MODE == 2) snprintf(b, sizeof b, "NEW ROW IN %d", (int)ceilf(9 + breather() * 1.5f - st.rowT));
+  else if (MODE == 0) snprintf(b, sizeof b, "NEW ROW IN %d SHOTS", 6 + breather() - st.misses);
+  else snprintf(b, sizeof b, "NEW ROW IN %d SHOTS", every() - st.shots % every());
   if (st.x2 > 0) snprintf(h, sizeof h, "2X POINTS"); else snprintf(h, sizeof h, "D-PAD: AIM  A: SHOOT  X: SWAP");
   score_card("PHILLY POP", st.score, BEST[G_POP], status, h);
 }

@@ -74,7 +74,7 @@ static uint64_t UNLOCKED = 0; static uint32_t ACHDONE = 0;
 int STAT[STAT_COUNT];
 static int HIST[GAME_COUNT][20], HISTN[GAME_COUNT];
 static const char *STKEY[STAT_COUNT] = {"time", "flaps", "cols", "power", "close", "flips", "pu_run", "close_run", "drops", "perfect", "combo", "stack_lv", "opened", "stars", "boards", "noflag", "sweep_lv",
-  "sn_stars", "sn_len", "pg_pts", "pg_rally", "pg_hard", "rocks", "ast_wave", "clean_wave", "lines", "quads", "blk_lv", "jumps", "night", "run_dist", "simon", "simon_taps", "story2_step", "story2_ends", "story_deaths", "story2_vars", "genres", "tickets", "daily_day", "daily_streak", "daily_best"};
+  "sn_stars", "sn_len", "pg_pts", "pg_rally", "pg_hard", "rocks", "ast_wave", "clean_wave", "lines", "quads", "blk_lv", "jumps", "night", "run_dist", "simon", "simon_taps", "story2_step", "story2_ends", "story_deaths", "story2_vars", "genres", "tickets", "daily_day", "daily_streak", "daily_best", "xp", "ptree", "reroll_day", "rerolls", "jackpots"};
 static const char *GKEY[GAME_COUNT] = {"flappy", "stack", "sweeper", "snake", "pong", "asteroids", "blocks", "runner", "simon", "breaker", "maze", "crosser", "cycles", "pinball", "pop", "shooter", "rhythm", "quest", "dates", "adventure"};
 
 void settings_defaults(void) { for (int i = 0; i < SET_COUNT; i++) SET[i] = SETDEF[i].def; }
@@ -92,12 +92,16 @@ void settings_load(void) {
     if (!strcmp(line, "unlocks")) UNLOCKED = (uint64_t)strtoull(eq + 1, NULL, 10);
     if (!strcmp(line, "achievements")) ACHDONE = (uint32_t)strtoul(eq + 1, NULL, 10);
     for (int i = 0; i < STAT_COUNT; i++) { char k[32]; snprintf(k, sizeof k, "stat_%s", STKEY[i]); if (!strcmp(line, k)) STAT[i] = v; }
-    for (int g = 0; g < GAME_COUNT; g++) { char k[32]; snprintf(k, sizeof k, "hist_%d", g);
-      if (!strcmp(line, k)) { HISTN[g] = 0; for (char *p = eq + 1; *p && HISTN[g] < 20; ) { HIST[g][HISTN[g]++] = (int)strtol(p, &p, 10); if (*p == ',') p++; else break; } } }
+    for (int g = 0; g < GAME_COUNT; g++) { char k[32], k2[32];
+      /* history was saved by number before 2.0 (14 games, the genre games at 9..13) */
+      snprintf(k, sizeof k, "hist_%s", GKEY[g]); int old = g < G_BRICK ? g : g >= G_SHOOT ? g - (G_SHOOT - G_BRICK) : -1; snprintf(k2, sizeof k2, "hist_%d", old);
+      if (!strcmp(line, k) || (old >= 0 && !strcmp(line, k2))) { HISTN[g] = 0; for (char *p = eq + 1; *p && HISTN[g] < 20; ) { HIST[g][HISTN[g]++] = (int)strtol(p, &p, 10); if (*p == ',') p++; else break; } } }
     for (int g = 0; g < GAME_COUNT; g++) {
       char k[32]; snprintf(k, sizeof k, "best_%s", GKEY[g]); if (!strcmp(line, k) && v > BESTM[g][0]) BESTM[g][0] = v;   /* from before modes */
       for (int m = 0; m < MODE_COUNT; m++) { snprintf(k, sizeof k, "best_%s_%d", GKEY[g], m); if (!strcmp(line, k)) BESTM[g][m] = v; }
       snprintf(k, sizeof k, "played_%s", GKEY[g]); if (!strcmp(line, k)) PLAYED[g] = v;
+      snprintf(k, sizeof k, "gxp_%s", GKEY[g]); if (!strcmp(line, k)) GXP[g] = v;
+      snprintf(k, sizeof k, "gperk_%s", GKEY[g]); if (!strcmp(line, k)) GPERK[g] = v & 7;
     }
   }
   free(t);
@@ -112,11 +116,12 @@ void settings_load(void) {
 void settings_save(void) {
   static char buf[8192]; int n = 0;
   for (int i = 0; i < SET_COUNT; i++) n += snprintf(buf + n, sizeof buf - n, "%s=%d\n", SETDEF[i].key, SET[i]);
+  for (int g = 0; g < GAME_COUNT; g++) n += snprintf(buf + n, sizeof buf - n, "gxp_%s=%d\ngperk_%s=%d\n", GKEY[g], GXP[g], GKEY[g], GPERK[g]);
   for (int g = 0; g < GAME_COUNT; g++) { n += snprintf(buf + n, sizeof buf - n, "played_%s=%d\n", GKEY[g], PLAYED[g]);
     for (int m = 0; m < MODE_COUNT; m++) n += snprintf(buf + n, sizeof buf - n, "best_%s_%d=%d\n", GKEY[g], m, BESTM[g][m]); }
   n += snprintf(buf + n, sizeof buf - n, "unlocks=%llu\nachievements=%u\n", (unsigned long long)UNLOCKED, (unsigned)ACHDONE);
   for (int i = 0; i < STAT_COUNT; i++) n += snprintf(buf + n, sizeof buf - n, "stat_%s=%d\n", STKEY[i], STAT[i]);
-  for (int g = 0; g < GAME_COUNT; g++) { n += snprintf(buf + n, sizeof buf - n, "hist_%d=", g);
+  for (int g = 0; g < GAME_COUNT; g++) { n += snprintf(buf + n, sizeof buf - n, "hist_%s=", GKEY[g]);
     for (int i = 0; i < HISTN[g]; i++) n += snprintf(buf + n, sizeof buf - n, i ? ",%d" : "%d", HIST[g][i]); n += snprintf(buf + n, sizeof buf - n, "\n"); }
   plat_save(buf);
 }
@@ -126,7 +131,7 @@ void best_submit(int game, int score) {
 }
 int best_any(int g) { int b = 0; for (int m = 0; m < MODE_COUNT; m++) if (BESTM[g][m] > b) b = BESTM[g][m]; return b; }
 void mode_set(int g, int m) {
-  MODE = m; BEST[g] = BESTM[g][m];
+  MODE = m; CUR_GAME = g; BEST[g] = BESTM[g][m];
   /* the older games' modes are made from their old settings */
   if (g == G_FLAPPY && m == 3) { SET[F_SPEED] = 1; SET[F_POWERUPS] = 1; SET[F_XCOLS] = SET[F_MOVERS] = SET[F_FLIP] = SET[F_CLOSE] = SET[F_RAMP] = 0; return; }
   if (g == G_FLAPPY) { int pure = m == 1; SET[F_SPEED] = m == 2 ? 2 : 1; SET[F_POWERUPS] = SET[F_XCOLS] = SET[F_MOVERS] = SET[F_FLIP] = SET[F_CLOSE] = !pure; SET[F_RAMP] = 1; }
@@ -136,7 +141,7 @@ void mode_set(int g, int m) {
 }
 void erase_all(void) {
   memset(BESTM, 0, sizeof BESTM); memset(BEST, 0, sizeof BEST); memset(PLAYED, 0, sizeof PLAYED); memset(LIVE, 0, sizeof LIVE);
-  memset(STAT, 0, sizeof STAT); memset(HISTN, 0, sizeof HISTN); UNLOCKED = 0; ACHDONE = 0;
+  memset(STAT, 0, sizeof STAT); memset(GXP, 0, sizeof GXP); memset(GPERK, 0, sizeof GPERK); memset(HISTN, 0, sizeof HISTN); UNLOCKED = 0; ACHDONE = 0;
   settings_defaults(); settings_apply(); settings_save();
 }
 
@@ -188,7 +193,9 @@ const char *unlock_name(int i) {
        : u->kind == UK_TRAIL ? SETDEF[S_TRAIL].opts[u->value] : SETDEF[S_WIPE].opts[u->value];
 }
 
-int unlock_price(int i) { const Unlock *u = &UNLOCKS[i]; if (u->game == -4) return u->need; if (u->game == -3) return 150; if (u->game == -1) return 50;
+int unlock_price_full(int i);
+int unlock_price(int i) { int p = unlock_price_full(i); return ptree(PT_BARGAIN) ? p * 4 / 5 : p; }
+int unlock_price_full(int i) { const Unlock *u = &UNLOCKS[i]; if (u->game == -4) return u->need; if (u->game == -3) return 150; if (u->game == -1) return 50;
   return u->kind == UK_SHAPE ? 90 : u->kind <= UK_BG ? 60 : 75; }
 bool unlock_has(int i) { return UNLOCKS[i].game == -2 || (UNLOCKED >> i & 1ull); }
 bool unlock_buy(int i) { if (unlock_has(i) || STAT[STT_TICKETS] < unlock_price(i)) return false; STAT[STT_TICKETS] -= unlock_price(i); UNLOCKED |= 1ull << i; settings_save(); return true; }
@@ -266,3 +273,42 @@ const char *ach_reward(int i) {
     snprintf(b, sizeof b, "%s %s", unlock_name(k), KN[UNLOCKS[k].kind]); return b; }
   return NULL;
 }
+
+/* ---------------- skill trees ---------------- */
+int GXP[GAME_COUNT], GPERK[GAME_COUNT], CUR_GAME;
+const Perk PTREE[PT_COUNT] = {
+  {"LUCKY", "+15% TICKETS FROM EVERY RUN"}, {"BARGAIN", "EVERYTHING AT THE PRIZE COUNTER IS 20% OFF"}, {"JACKPOT", "1 RUN IN 10 PAYS TRIPLE TICKETS"},
+  {"STREAK SAVER", "MISS ONE DAY AND YOUR DAILY STREAK SURVIVES"}, {"DOUBLE DAILY", "DAILY CHALLENGE REWARDS ARE DOUBLED"}, {"REROLL", "PRESS X ON THE DAILY SCREEN FOR A NEW CHALLENGE, ONCE A DAY"},
+  {"QUICK STUDY", "+25% XP FOR YOU AND THE GAME"}, {"COLLECTOR", "+1 TICKET FOR EVERY POWER-UP YOU GRAB"}, {"MASTER", "+1 SKILL POINT IN EVERY GAME'S TREE"},
+};
+#define FAN {"FAN", "+25% TICKETS FROM THIS GAME"}
+#define SHIELDS FAN, {"SHIELD START", "EVERY RUN STARTS WITH A SHIELD"}, {"LONG POWER-UPS", "POWER-UPS LAST 50% LONGER"}
+const Perk GTREE[GAME_COUNT][3] = {
+  [G_FLAPPY] = {SHIELDS}, [G_SNAKE] = {SHIELDS}, [G_PONG] = {SHIELDS}, [G_ASTRO] = {SHIELDS}, [G_RUNNER] = {SHIELDS},
+  [G_BRICK] = {SHIELDS}, [G_MAZE] = {SHIELDS}, [G_CROSS] = {SHIELDS},
+  [G_SHOOT] = {SHIELDS}, [G_RHYTHMG] = {SHIELDS}, [G_QUEST] = {SHIELDS}, [G_DATES] = {SHIELDS}, [G_ADVENT] = {SHIELDS},
+  [G_STACK] = {FAN, {"WIDE START", "YOUR FIRST BLOCK IS ONE PIXEL WIDER"}, {"SLOW START", "THE BLOCK STARTS 20% SLOWER"}},
+  [G_SWEEP] = {FAN, {"SECOND CHANCE", "THE FIRST X YOU HIT EACH RUN IS FORGIVEN"}, {"STAR HUNTER", "STARS ARE WORTH DOUBLE"}},
+  [G_BLOCKS] = {FAN, {"SLOW DROP", "PIECES FALL 25% SLOWER"}, {"SOFT LANDING", "MORE TIME TO SLIDE A PIECE BEFORE IT LOCKS"}},
+  [G_SIMON] = {FAN, {"ONE MISTAKE", "THE FIRST WRONG TAP REPLAYS THE PATTERN"}, {"SLOW SHOW", "THE PATTERN PLAYS 30% SLOWER"}},
+  [G_CYCLE] = {FAN, {"HEAD START", "THE OTHER RIDERS WAIT A MOMENT EACH ROUND"}, {"STEADY", "THE OTHER RIDERS ARE 10% SLOWER"}},
+  [G_PINBALL] = {FAN, {"LONG SAVE", "BALL SAVE LASTS 12 SECONDS"}, {"EXTRA BALL", "ONE MORE BALL EVERY GAME"}},
+  [G_POP] = {FAN, {"BREATHER", "TWO MORE SHOTS BEFORE A NEW ROW"}, {"BIG POPPER", "BIG POPS NEED 6, NOT 8, AND LAST LONGER"}},
+};
+int level_need(int level, int base) { return base * level * (level + 1) / 2; }
+int level_for(int xp, int base) { int l = 0; while (level_need(l + 1, base) <= xp && l < 99) l++; return l; }
+static int spent_player(void) { int s = 0; for (int i = 0; i < PT_COUNT; i++) if (STAT[STT_PTREE] >> i & 1) s += perk_cost(i % 3); return s; }
+static int spent_game(int g) { int s = 0; for (int k = 0; k < 3; k++) if (GPERK[g] >> k & 1) s += perk_cost(k); return s; }
+int player_level(void) { return level_for(STAT[STT_XP], PXP_BASE); }
+int player_points(void) { return player_level() - spent_player(); }
+int game_level(int g) { return level_for(GXP[g], GXP_BASE); }
+int game_points(int g) { return game_level(g) + (ptree(PT_MASTER) ? 1 : 0) - spent_game(g); }
+bool ptree(int node) { return STAT[STT_PTREE] >> node & 1; }
+bool gperk(int g, int k) { return g >= 0 && g < GAME_COUNT && (GPERK[g] >> k & 1); }
+bool ptree_can(int node) { return !ptree(node) && (node % 3 == 0 || ptree(node - 1)) && player_points() >= perk_cost(node % 3); }
+bool gperk_can(int g, int k) { return !gperk(g, k) && (k == 0 || gperk(g, k - 1)) && game_points(g) >= perk_cost(k); }
+bool ptree_buy(int node) { if (!ptree_can(node)) return false; STAT[STT_PTREE] |= 1 << node; settings_save(); return true; }
+bool gperk_buy(int g, int k) { if (!gperk_can(g, k)) return false; GPERK[g] |= 1 << k; settings_save(); return true; }
+float pu_mul(void) { return gperk(CUR_GAME, 2) && GTREE[CUR_GAME][2].name[0] == 'L' ? 1.5f : 1; }
+bool shield_start(void) { return gperk(CUR_GAME, 1) && GTREE[CUR_GAME][1].name[0] == 'S' && GTREE[CUR_GAME][1].name[1] == 'H'; }
+bool my_perk(int k) { return gperk(CUR_GAME, k); }

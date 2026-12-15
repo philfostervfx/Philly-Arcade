@@ -24,13 +24,13 @@ static float gx(int x) { return x * CELL + CELL / 2; }
 static float gy(int y) { return OY + y * CELL + CELL / 2; }
 static bool free_at(int x, int y) { return x >= 0 && y >= 0 && x < GW && y < GH && !st.g[y][x]; }
 static int cpus(void) { return MODE == 0 ? 1 : MODE == 1 ? 3 : 2; }
-static float rate(int i) { float b = 9 + st.round * .6f; if (b > 17) b = 17; return i == 0 && st.boosting ? b * 1.8f : b; }
+static float rate(int i) { float b = 9 + st.round * .6f; if (b > 17) b = 17; if (i && my_perk(2)) b *= .9f; return i == 0 && st.boosting ? b * 1.8f : b; }
 static Col rider_col(int i) { return i == 0 ? cPINK() : i == 1 ? cBLUE() : i == 2 ? rgb(C_YEL) : rgb(0xFFFFFF); }
 
 static void new_round(void) {
   memset(st.g, 0, sizeof st.g); st.riders = 1 + cpus();
   static const int SX[NR] = {6, GW - 7, GW / 2, GW / 2}, SY[NR] = {GH / 2, GH / 2, 3, GH - 4}, SD[NR] = {0, 2, 1, 3};
-  for (int i = 0; i < NR; i++) { st.r[i] = (Rider){SX[i], SY[i], SD[i], {0, 0}, 0, i < st.riders, 0}; if (i < st.riders) st.g[SY[i]][SX[i]] = i + 1; }
+  for (int i = 0; i < NR; i++) { st.r[i] = (Rider){SX[i], SY[i], SD[i], {0, 0}, 0, i < st.riders, i && my_perk(1) ? -6.f : 0}; if (i < st.riders) st.g[SY[i]][SX[i]] = i + 1; }
   st.boost = BOOST_MAX; st.mode = st.mode == M_READY ? M_READY : M_PLAY;
 }
 static void start(void) { memset(&st, 0, sizeof st); st.mode = M_READY; new_round(); sparks_clear(&SP); pops_clear(&PO); }

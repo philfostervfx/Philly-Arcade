@@ -56,7 +56,7 @@ static void reset_ball(void) {
   st.b[0].x = st.px; st.b[0].y = PADY - BR - 2;
 }
 static void start(void) {
-  memset(&st, 0, sizeof st); st.mode = M_READY; st.level = 0; st.lives = MODE == 1 ? 1 : 3; st.px = VW / 2;
+  memset(&st, 0, sizeof st); st.shield = shield_start(); st.mode = M_READY; st.level = 0; st.lives = MODE == 1 ? 1 : 3; st.px = VW / 2;
   build_level(); reset_ball(); st.creep = CREEP;
   sparks_clear(&SP); pops_clear(&PO);
 }
@@ -89,8 +89,8 @@ static void hit_brick(int r, int c) {
 static void grab(int k, float x) {
   Col c = pk_col(k), ink = cINK(), bg = cBG();
   switch (k) {
-    case PK_PINK: st.x2 = 10; pops_add(&PO, "2X POINTS", x, 470, ink, &c, 4, 0); break;
-    case PK_BLUE: st.slow = 8; pops_add(&PO, "SLOW-MO", x, 470, ink, &c, 4, 0);
+    case PK_PINK: st.x2 = 10 * pu_mul(); pops_add(&PO, "2X POINTS", x, 470, ink, &c, 4, 0); break;
+    case PK_BLUE: st.slow = 8 * pu_mul(); pops_add(&PO, "SLOW-MO", x, 470, ink, &c, 4, 0);
       for (int i = 0; i < MAXB; i++) { st.b[i].vx *= .6f; st.b[i].vy *= .6f; } break;
     case PK_GREEN: st.shield = true; pops_add(&PO, "FLOOR SHIELD", x, 470, bg, &c, 4, 0); break;
     default: { pops_add(&PO, "MULTIBALL", x, 470, rgb(C_YEL), &c, 4, 0);
@@ -175,7 +175,7 @@ static void update(const Input *in, float dt) {
       st.lives--; st.combo = 0; sfx(SFX_DROP); st.shake = 8;
       if (st.lives <= 0) { end_run(NULL); return; }
       char b[24]; snprintf(b, sizeof b, "%d BALL%s LEFT", st.lives, st.lives > 1 ? "S" : ""); pops_add(&PO, b, VW / 2, 330, rgb(C_YEL), &(Col){0, 0, 0}, 6, 0);
-      reset_ball(); st.x2 = st.slow = 0;
+      reset_ball(); st.x2 = st.slow = 0 * pu_mul();
     }
   }
   /* ENDLESS: the wall creeps down a row and a new row appears on top */

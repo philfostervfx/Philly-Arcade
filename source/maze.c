@@ -60,7 +60,7 @@ static void place(void) {
   for (int i = 0; i < NG; i++) { st.gh[i] = (Ghost){{11 + i, WRAP_ROW, i == 1 ? 2 : 0, 0, 0, (4.2f + st.level * .25f) * turbo()}, 0, i * 1.5f + .8f, 0}; }
 }
 static void start(void) {
-  memset(&st, 0, sizeof st); st.mode = M_READY; st.lives = 3; build(); place();
+  memset(&st, 0, sizeof st); st.shield = shield_start(); st.mode = M_READY; st.lives = 3; build(); place();
   sparks_clear(&SP); pops_clear(&PO);
 }
 static void end_run(void) {
@@ -86,8 +86,8 @@ static void advance(Mover *m, float dt, int (*choose)(Mover *, int), int who) {
         else if (*c == T_STAR) { *c = T_EMPTY; st.eaten++; st.power = POWER_T; points(5, tx(m->x), ty(m->y), true); sfx(SFX_GRAB);
           for (int i = 0; i < NG; i++) { Mover *q = &st.gh[i].m; st.gh[i].fright = POWER_T; if (q->prog > 0) { q->dir = (q->dir + 2) % 4; q->prog = 1 - q->prog; q->x -= DX[q->dir]; q->y -= DY[q->dir]; if (q->y == WRAP_ROW) q->x = (q->x + MW) % MW; } } st.chainPts = 20; }
         if (st.hasPu && m->x == st.puX && m->y == st.puY) { Col c = pk_col(st.puKind), ink = cINK();
-          switch (st.puKind) { case PK_PINK: st.x2 = 10; pops_add(&PO, "2X POINTS", tx(m->x), ty(m->y) - 40, ink, &c, 4, 0); break;
-            case PK_BLUE: st.slow = 8; pops_add(&PO, "X'S SLOWED", tx(m->x), ty(m->y) - 40, ink, &c, 4, 0); break;
+          switch (st.puKind) { case PK_PINK: st.x2 = 10 * pu_mul(); pops_add(&PO, "2X POINTS", tx(m->x), ty(m->y) - 40, ink, &c, 4, 0); break;
+            case PK_BLUE: st.slow = 8 * pu_mul(); pops_add(&PO, "X'S SLOWED", tx(m->x), ty(m->y) - 40, ink, &c, 4, 0); break;
             case PK_GREEN: st.shield = true; pops_add(&PO, "SHIELD UP", tx(m->x), ty(m->y) - 40, cBG(), &c, 4, 0); break;
             default: points(5, tx(m->x), ty(m->y), true); break; }
           st.hasPu = false; stat_add(STT_POWER, 1); sfx(SFX_GRAB); }

@@ -58,13 +58,40 @@ enum { STT_TIME, STT_FLAPS, STT_COLS, STT_POWER, STT_CLOSE, STT_FLIPS, STT_BEST_
        STT_DROPS, STT_PERFECT, STT_COMBO, STT_STACK_LEVEL, STT_OPENED, STT_STARS, STT_BOARDS, STT_NOFLAG, STT_SWEEP_LEVEL,
        STT_SNAKE_STARS, STT_SNAKE_LEN, STT_PONG_POINTS, STT_PONG_RALLY, STT_PONG_HARD, STT_ROCKS, STT_AST_WAVE, STT_CLEAN_WAVE,
        STT_LINES, STT_QUADS, STT_BLOCK_LEVEL, STT_JUMPS, STT_NIGHT, STT_RUN_DIST, STT_SIMON_ROUND, STT_SIMON_TAPS,
-       STT_STORY_CH, STT_STORY_DONE, STT_STORY_DEATHS, STT_STORY_FLAPS, STT_GENRES, STT_TICKETS, STT_DAILY_DAY, STT_DAILY_STREAK, STT_DAILY_BEST, STAT_COUNT };
+       STT_STORY_CH, STT_STORY_DONE, STT_STORY_DEATHS, STT_STORY_FLAPS, STT_GENRES, STT_TICKETS, STT_DAILY_DAY, STT_DAILY_STREAK, STT_DAILY_BEST,
+       STT_XP, STT_PTREE, STT_REROLL_DAY, STT_REROLLS, STT_JACKPOTS, STAT_COUNT };
 int mode_count(int game);
 extern int STAT[STAT_COUNT];
 void stat_add(int s, int n);
 void stat_max(int s, int v);
 void hist_push(int game, int score);     /* remembers the last 20 scores per game */
 int hist_get(int game, int *out);        /* oldest first; returns how many */
+
+/* ---- skill trees (2.0) ----
+   Every run earns XP for you and for the game. Levels give skill points.
+   Player tree: 3 branches x 3 tiers (TICKETS, DAILY, XP), each tier needs the one above it. Costs 1, 2, 3 points.
+   Game trees: one chain of 3 per game: FAN (+25% tickets in this game), then two perks of its own. Costs 1, 2, 3. */
+enum { PT_LUCKY, PT_BARGAIN, PT_JACKPOT, PT_SAVER, PT_DOUBLE, PT_REROLL, PT_STUDY, PT_COLLECT, PT_MASTER, PT_COUNT };
+typedef struct { const char *name, *desc; } Perk;
+extern const Perk PTREE[PT_COUNT];
+extern const Perk GTREE[GAME_COUNT][3];
+extern int GXP[GAME_COUNT], GPERK[GAME_COUNT];
+extern int CUR_GAME;                      /* the game being played (set by the app), for perk checks inside shared code */
+int level_for(int xp, int base);          /* level reached with this much XP */
+int level_need(int level, int base);      /* XP needed for a level */
+#define PXP_BASE 60
+#define GXP_BASE 30
+int player_level(void); int player_points(void);
+int game_level(int g); int game_points(int g);
+bool ptree(int node);                    /* owned? */
+bool gperk(int g, int k);                /* owned? k = 0 FAN, 1, 2 */
+bool ptree_can(int node); bool gperk_can(int g, int k);   /* next in line and affordable */
+bool ptree_buy(int node); bool gperk_buy(int g, int k);
+static inline int perk_cost(int tier) { return tier + 1; }
+/* shared perk effects for the games */
+float pu_mul(void);                      /* power-up durations (LONG POWER-UPS) */
+bool shield_start(void);                 /* start the run with a shield (SHIELD START) */
+bool my_perk(int k);                     /* the current game's own perk k (1 or 2) */
 
 /* ---- achievements ---- */
 typedef struct { const char *name, *desc; int need; } Achievement;

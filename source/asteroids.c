@@ -39,7 +39,7 @@ static void new_wave(void) {
   if (st.wave > 1) { char b[16]; snprintf(b, sizeof b, "WAVE %d", st.wave); pops_add(&PO, b, VW / 2, VH / 2 - 120, rgb(C_YEL), &(Col){0, 0, 0}, 7, 0); sfx(SFX_MILE); }
 }
 static void start(void) {
-  memset(&st, 0, sizeof st); st.mode = M_READY; st.x = VW / 2; st.y = VH / 2; st.a = -(float)M_PI / 2;
+  memset(&st, 0, sizeof st); st.shield = shield_start(); st.mode = M_READY; st.x = VW / 2; st.y = VH / 2; st.a = -(float)M_PI / 2;
   st.lives = MODE == 0 ? 3 : 1; st.left = ATTACK_TIME; sparks_clear(&SP); pops_clear(&PO); new_wave();
 }
 static void finish(const char *msg) {
@@ -68,8 +68,8 @@ static void break_rock(Rock *k, bool byBullet) {
 static void grab_pu(void) {
   Col ink = cINK(), bg = cBG(), c = pk_col(st.puKind);
   switch (st.puKind) {
-    case PK_PINK: st.x2 = 10; pops_add(&PO, "2X POINTS", st.pux, st.puy - 60, ink, &c, 5, 0); break;
-    case PK_BLUE: st.slow = 6; pops_add(&PO, "SLOW-MO", st.pux, st.puy - 60, ink, &c, 5, 0); break;
+    case PK_PINK: st.x2 = 10 * pu_mul(); pops_add(&PO, "2X POINTS", st.pux, st.puy - 60, ink, &c, 5, 0); break;
+    case PK_BLUE: st.slow = 6 * pu_mul(); pops_add(&PO, "SLOW-MO", st.pux, st.puy - 60, ink, &c, 5, 0); break;
     case PK_GREEN: st.shield = true; pops_add(&PO, "SHIELD UP", st.pux, st.puy - 60, bg, &c, 5, 0); break;
     default: st.score += 500; pops_add(&PO, "+500", st.pux, st.puy - 60, rgb(C_YEL), &c, 6, 0); break;
   }
